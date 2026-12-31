@@ -25,6 +25,7 @@ from radar.config import (
     TIER_RISK_SUGGESTION,
     TIER_SHORT_ZH,
     WATCHLIST,
+    fmt_px,
     get_cost_in_price,
 )
 from route_a_engine import (
@@ -755,6 +756,12 @@ def _scan_execution_tf(
                 if ctx.d1_bias != -d:
                     pk_zh = POOL_NAME_ZH.get(sw["pool_kind"], sw["pool_kind"])
                     ago = last_i - sw["conf_bar"]
+                    sw_dir_zh = "向下" if d == +1 else "向上"
+                    wait_dir_zh = "向上買升" if d == +1 else "向下買跌"
+                    candle_zh = "飽滿陽燭" if d == +1 else "飽滿陰燭"
+                    ob_zh = "上升訂單禁區" if d == +1 else "下跌訂單禁區"
+                    brk_zh = "前頂結構" if d == +1 else "前底結構"
+                    ext_s = fmt_px(sw["ext_px"], spec.digits)
                     l1_sigs.append(
                         RadarSignal(
                             signal_uid=f"{spec.symbol}_{tf_label}_PRESW_{times[sw['conf_bar']].strftime('%Y%m%d%H%M')}",
@@ -767,8 +774,13 @@ def _scan_execution_tf(
                             entry1_price=np.nan, entry2_price=None, sl_price=sw["ext_px"] - d * 0.30 * atr_last,
                             tp1_price=np.nan, tp2_price=np.nan, tp3_price=np.nan,
                             planned_rr_tp1=0.0, cost_in_r=0.0, cost_status="GREEN",
-                            score=0.0, tier="W", score_breakdown={}, risk_suggestion="打開圖表把脈・等強原生段破結構",
-                            summary=f"剛於 {ago} 根 K 線前完成「{pk_zh}」假突破洗倉並乾脆收回，洗倉防守針腳仍完好。請打開圖表等待 {tf_label} 爆出強原生段破結構＋形成新鮮訂單禁區後，以「掛兩槍」分注撞盤！",
+                            score=0.0, tier="W", score_breakdown={},
+                            risk_suggestion=f"等 {tf_label} 爆出「{wait_dir_zh}」強原生段（3支或以上{candle_zh}）破{brk_zh}",
+                            summary=(
+                                f"【觀察中｜{tf_label} 等{wait_dir_zh}動能】剛於 {ago} 根 {tf_label} K 線前{sw_dir_zh}假突破洗倉「{pk_zh}」（針腳 {ext_s}）並乾脆收回。"
+                                f"現正等待：{tf_label} 爆出「{wait_dir_zh}」強原生段（3 支或以上{candle_zh}）打破近期{brk_zh}，形成新鮮{ob_zh}後，"
+                                f"再等回踩「禁區邊皮／黃金比率 0.618」掛兩槍{('買升' if d==1 else '買跌')}（止蝕守針腳 {ext_s} 外）。"
+                            ),
                             sweep_price=sw["ext_px"],
                             blue_money_target=_blue_target(d),
                         )
@@ -787,21 +799,30 @@ def _scan_execution_tf(
                     pb_ok = pspan > 0 and (((ro["p_ext"] - fb_lo) / pspan <= 0.45) if d == +1 else ((fb_hi - ro["p_ext"]) / pspan <= 0.45))
                     if (fb_hi - fb_lo) <= 1.60 * atr_last and pb_ok:
                         edge_zh = "旗頂" if d == +1 else "旗底"
+                        edge_px = fb_hi if d == +1 else fb_lo
+                        edge_s = fmt_px(edge_px, spec.digits)
+                        wait_dir_zh = "向上買升" if d == +1 else "向下買跌"
+                        bar_zh = "大陽燭" if d == +1 else "大陰燭"
                         l1_sigs.append(
                             RadarSignal(
                                 signal_uid=f"{spec.symbol}_{tf_label}_PREFL_{times[ro['bos_bar']].strftime('%Y%m%d%H%M')}",
                                 symbol=spec.symbol, timeframe=tf_label, alert_level="LEVEL_1_WATCHING",
                                 engine="PRE_FLAG", engine_zh=ENGINE_NAME_ZH["PRE_FLAG"], direction=d,
                                 bar_time=times[last_i], bars_ago=0,
-                                ref_time=times[ro["bos_bar"]], ref_label="FLAG_COMPRESS", ref_label_zh="旗面壓縮邊緣",
-                                ref_level=fb_hi if d == +1 else fb_lo,
+                                ref_time=times[ro["bos_bar"]], ref_label="FLAG_COMPRESS", ref_label_zh="窄幅旗面邊緣",
+                                ref_level=edge_px,
                                 anchor_lo=fb_lo, anchor_hi=fb_hi,
-                                entry1_price=fb_hi if d == +1 else fb_lo, entry2_price=None,
+                                entry1_price=edge_px, entry2_price=None,
                                 sl_price=(fb_lo - 0.25 * atr_last) if d == +1 else (fb_hi + 0.25 * atr_last),
                                 tp1_price=np.nan, tp2_price=np.nan, tp3_price=np.nan,
                                 planned_rr_tp1=0.0, cost_in_r=0.0, cost_status="GREEN",
-                                score=0.0, tier="W", score_breakdown={}, risk_suggestion=f"留意突破 Bar 乾脆收穿{edge_zh}",
-                                summary=f"順 H4 趨勢走出強旗桿後，現正壓縮第 {flen} 根窄幅旗面（高度 {(fb_hi-fb_lo)/atr_last:.2f}×ATR）；留意下一根大燭身突破 Bar 乾脆收穿{edge_zh}觸發入市四式 3（旗形突破）！",
+                                score=0.0, tier="W", score_breakdown={},
+                                risk_suggestion=f"等 {tf_label} 出現「{wait_dir_zh}」{bar_zh}突破 Bar 收穿{edge_zh} {edge_s}",
+                                summary=(
+                                    f"【觀察中｜{tf_label} 順勢等{wait_dir_zh}突破】順應 H4 {'上升' if d==1 else '下跌'}趨勢走出強旗桿後，"
+                                    f"{tf_label} 現正壓縮第 {flen} 根窄幅旗面（高度 {(fb_hi-fb_lo)/atr_last:.2f}×ATR）。"
+                                    f"現正等待：{tf_label} 出現「{wait_dir_zh}」大燭身{bar_zh}突破 Bar 乾脆收穿{edge_zh}（{edge_s}），觸發入市四式 3（止蝕守旗{'底' if d==1 else '頂'}外）。"
+                                ),
                                 bos_time=times[ro["bos_bar"]],
                                 bos_price=ro["bos_px"],
                                 blue_money_target=_blue_target(d),
@@ -813,6 +834,8 @@ def _scan_execution_tf(
         if tf_label == "H1" and (ctx.h4_zone_tag in ("BOTTOM_25", "TOP_25")):
             d_z = +1 if ctx.h4_zone_tag == "BOTTOM_25" else -1
             side_zh = "橫行底（底諗揸）" if d_z == +1 else "橫行頂（頂諗沽）"
+            wait_dir_zh = "向上買升" if d_z == +1 else "向下買跌"
+            dbl_zh = "雙底" if d_z == +1 else "雙頂"
             l1_sigs.append(
                 RadarSignal(
                     signal_uid=f"{spec.symbol}_H1_PREZONE_{times[last_i].strftime('%Y%m%d%H')}",
@@ -826,8 +849,12 @@ def _scan_execution_tf(
                     entry1_price=np.nan, entry2_price=None, sl_price=np.nan,
                     tp1_price=np.nan, tp2_price=np.nan, tp3_price=np.nan,
                     planned_rr_tp1=0.0, cost_in_r=0.0, cost_status="GREEN",
-                    score=0.0, tier="W", score_breakdown={}, risk_suggestion="大包細確認 W1/D1 關鍵位＋細圖逆停動",
-                    summary=f"現價已抵 H4 橫行區「{side_zh}」（區間位置 {ctx.h4_range_pos_pct:.0f}%）。建議先核對 W1/D1 大圖支持阻力，再配合細時框 2B 假突破或雙頂底「逆停動」切入！",
+                    score=0.0, tier="W", score_breakdown={},
+                    risk_suggestion=f"核對 W1/D1 大位後，等 H1/M15 出現「{wait_dir_zh}」2B 洗倉或{dbl_zh}逆停動",
+                    summary=(
+                        f"【觀察中｜H4 橫行邊界・等 H1/M15 {wait_dir_zh}動能】現價已抵 H4 橫行區「{side_zh}」（區間位置 {ctx.h4_range_pos_pct:.0f}%）。"
+                        f"現正等待：先核對 W1/D1 大圖支持阻力，再等 H1 或 M15 出現「{wait_dir_zh}」動能（2B 假突破洗倉收回，或{dbl_zh}逆停動收穿逆勢燭）先切入！"
+                    ),
                     blue_money_target=_blue_target(d_z),
                 )
             )

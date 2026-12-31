@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-radar/dashboard.py — Cycle 3 盤口＋市況共鳴雷達戰情室（參考 aimenzone.com 視覺設計系統）
+radar/dashboard.py — Cycle 3 盤口＋市況共鳴雷達戰情室（參考 aimenzone.com 視覺設計系統 ＋ 內置 Cycle 3 AI 教練）
 特色：
-  - 深黑／暖炭啡質感底色（#0a0a0a / #1a1311 / #241b18）＋ 招牌暖橙強調色（#f59332）＋ 粉紅圓形序號（#e94b8a）
-  - 動態 Hero 輪播語錄（Read the Story / 散戶求預測，頂尖談順應 / 務實地浪漫）＋ 手繪墨圈動態徽章
-  - 編號式模組卡片（01–04）、橙色核心摘要橫幅、捲動漸顯動畫、右下角橙色懸浮返頂掣
+  - 深黑／暖炭啡質感底色（#0a0a0a / #1a1311 / #241b18）＋ 招牌暖橙（#f59332）＋ 粉紅圓形序號（#e94b8a）
+  - 動態 Hero 輪播語錄＋手繪墨圈動態徽章、編號式模組卡片（01–04）、捲動漸顯、橙色懸浮返頂掣
+  - 每個 Setup 與每個市場均設有「💬 問 Cycle 3 教練」按鈕：自動帶入最新報價／大包細／POC／星期一價＋雷達圖表，
+    支援手機直接上傳 TradingView 截圖把脈問答（BYOK 本機 localStorage 存 Gemini API Key，100% 私密）＋一鍵複製盤面資料
   - 所有圖表以 Base64 內嵌，100% 手機友善＋點圖全螢幕放大＋PWA 安裝支援
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -23,7 +25,6 @@ from radar.config import DASHBOARD_HTML, HKT_TZ, TIER_LABEL_ZH, ensure_radar_dir
 
 WEEKDAY_ZH = {"Mon": "週一", "Tue": "週二", "Wed": "週三", "Thu": "週四", "Fri": "週五", "Sat": "週六", "Sun": "週日"}
 
-# 簡約幾何雙峰＋暖橙菱心徽章（呼應課程風格，純原創輕量向量 SVG）
 LOGO_SVG_SM = """<svg class="brand-svg" viewBox="0 0 64 48" width="38" height="28" aria-hidden="true">
   <path d="M8 10 L24 38 M24 10 L8 38 M40 10 L56 38 M56 10 L40 38" stroke="#ffffff" stroke-width="5.2" stroke-linecap="round"/>
   <path d="M18 10 L32 34 L46 10" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
@@ -31,14 +32,10 @@ LOGO_SVG_SM = """<svg class="brand-svg" viewBox="0 0 64 48" width="38" height="2
 </svg>"""
 
 HERO_EMBLEM_SVG = """<svg class="hero-svg" viewBox="0 0 240 240" width="210" height="210" aria-hidden="true">
-  <!-- 旋轉幾何方框 -->
   <rect class="emblem-square" x="42" y="42" width="156" height="156" rx="4" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" transform="rotate(-11 120 120)"/>
-  <!-- 動態手繪白墨圓環（進場與循環描繪動畫） -->
   <circle class="emblem-brush-outer" cx="120" cy="120" r="90" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-dasharray="565" stroke-dashoffset="565" opacity="0.92"/>
   <circle class="emblem-brush-inner" cx="120" cy="120" r="82" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="480 35" stroke-dashoffset="515"/>
-  <!-- 中央深色底圓 -->
   <circle cx="120" cy="120" r="66" fill="#14100e" stroke="rgba(245,147,50,0.22)" stroke-width="1.5"/>
-  <!-- 幾何主徽章 + 橙色菱心 -->
   <g transform="translate(66,78) scale(1.7)">
     <path d="M8 10 L24 38 M24 10 L8 38 M40 10 L56 38 M56 10 L40 38" stroke="#ffffff" stroke-width="4.8" stroke-linecap="round"/>
     <path d="M18 10 L32 34 L46 10" fill="none" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
@@ -49,6 +46,14 @@ HERO_EMBLEM_SVG = """<svg class="hero-svg" viewBox="0 0 240 240" width="210" hei
 
 def _badge(text: str, cls: str) -> str:
     return f'<span class="badge {cls}">{html.escape(text)}</span>'
+
+
+def _d1_text(b: int) -> str:
+    if b > 0:
+        return "上升 (+1)"
+    if b < 0:
+        return "下跌 (-1)"
+    return "中性 (0)"
 
 
 def _d1_badge(b: int) -> str:
@@ -74,6 +79,25 @@ def _h4_badge(ctx: SymbolContext) -> str:
     return _badge(f"橫行中間 {pct_str}（嚴禁出手）", "b-muted")
 
 
+def _watch_hint(c: SymbolContext) -> str:
+    """在市況總表清楚標明目前正在等待哪個週期、哪個方向的動能。"""
+    if c.h4_zone_tag == "MEGA_LOCK":
+        return "擴散喇叭形：嚴禁出手・等新原生段重構秩序"
+    if c.h4_state > 0:
+        if c.d1_bias < 0:
+            return "D1跌 vs H4升（分歧）：等 H1/M15 明確洗倉破結構"
+        return "順勢偏升：等 H1/M15 向下洗倉後出向上原生段，或窄幅旗形向上突破"
+    if c.h4_state < 0:
+        if c.d1_bias > 0:
+            return "D1升 vs H4跌（分歧）：等 H1/M15 明確洗倉破結構"
+        return "順勢偏跌：等 H1/M15 向上洗倉後出向下原生段，或窄幅旗形向下突破"
+    if c.h4_zone_tag == "BOTTOM_25":
+        return "H4 橫行底：等 H1/M15 向上買升動能（2B 洗倉／逆停動）"
+    if c.h4_zone_tag == "TOP_25":
+        return "H4 橫行頂：等 H1/M15 向下買跌動能（2B 洗倉／逆停動）"
+    return "H4 橫行中間唔做：等價落入橫行頂／底 25% 邊界"
+
+
 def _status_badge(st: str) -> str:
     if st.startswith("可執行") or st.startswith("執行"):
         return _badge(st, "b-danger")
@@ -82,7 +106,7 @@ def _status_badge(st: str) -> str:
     return _badge("觀望中", "b-muted")
 
 
-def _embed_img_tag(img_path: Optional[str], alt_text: str) -> str:
+def _embed_img_tag(img_path: Optional[str], alt_text: str, img_id: str = "") -> str:
     """將 PNG 直接轉為 Base64 Data URI 內嵌，確保任何瀏覽器／手機 App 100% 正常顯示。"""
     if not img_path:
         return '<div class="img-miss">（暫無圖表數據）</div>'
@@ -91,12 +115,99 @@ def _embed_img_tag(img_path: Optional[str], alt_text: str) -> str:
         return f'<div class="img-miss">（找不到圖檔：{html.escape(p.name)}）</div>'
     try:
         b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        id_attr = f' id="{html.escape(img_id)}"' if img_id else ""
         return (
-            f'<img class="chart-img" src="data:image/png;base64,{b64}" '
+            f'<img{id_attr} class="chart-img" src="data:image/png;base64,{b64}" '
             f'alt="{html.escape(alt_text)}" title="點擊放大檢視圖表" onclick="openLightbox(this.src, this.alt)">'
         )
     except Exception as e:
         return f'<div class="img-miss">（圖表載入失敗：{html.escape(str(e))}）</div>'
+
+
+def _safe_dom_id(raw: str) -> str:
+    return "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in raw)
+
+
+def _build_symbol_facts(c: SymbolContext, scan_time_hkt: str, news_headline: str) -> Dict[str, object]:
+    blue_list = [
+        f"{'對家平頂藍線錢' if mk == 'EQH_MONEY' else '對家平底藍線錢'} {fmt_px(mlvl, c.digits)}"
+        for mk, mlvl in c.h1_eq_targets
+    ]
+    mtn_notes = []
+    if c.mountain_long_warn:
+        mtn_notes.append("前方撞山（D1 阻力區）")
+    if c.mountain_short_warn:
+        mtn_notes.append("前方撞山（D1 支持區）")
+
+    h4_range_str = (
+        f"底 {fmt_px(c.h4_range_lo, c.digits)} ～ 頂 {fmt_px(c.h4_range_hi, c.digits)}（現價處於 {c.h4_range_pos_pct:.0f}%）"
+        if (np.isfinite(c.h4_range_lo) and np.isfinite(c.h4_range_hi) and np.isfinite(c.h4_range_pos_pct))
+        else "無活躍橫行區"
+    )
+    poc_str = (
+        f"{fmt_px(c.poc_price, c.digits)}（兜形單峰有效）"
+        if (c.poc_valid_single_peak and np.isfinite(c.poc_price))
+        else "平緩/多峰無效"
+    )
+    return {
+        "kind": "MARKET",
+        "title": f"{c.display_name}｜H1 市況把脈",
+        "subtitle": f"現價 {fmt_px(c.last_price, c.digits)}｜D1 {_d1_text(c.d1_bias)}｜H4 {c.h4_state_label}",
+        "chart_img_id": f"img_ctx_{c.symbol}",
+        "summary_text": (
+            f"【雷達掃描時間】{scan_time_hkt}\n"
+            f"【品種】{c.display_name}（{c.asset_class}）\n"
+            f"【最新報價】{fmt_px(c.last_price, c.digits)}（實時點差：{fmt_px(c.live_spread, c.digits)}）\n"
+            f"【D1 市場狀態】{_d1_text(c.d1_bias)}｜D1 前頂：{fmt_px(c.d1_ph, c.digits)}｜D1 前底：{fmt_px(c.d1_pl, c.digits)}｜撞山警示：{'、'.join(mtn_notes) if mtn_notes else '空間暢通'}\n"
+            f"【H4 市況】{c.h4_state_label}｜H4 橫行區間：{h4_range_str}\n"
+            f"【星期一 06:00 開市價】{fmt_px(c.mon_open, c.digits)}（{c.mon_zone_label}｜是否週二三：{'是' if c.is_tue_wed else '否'}）\n"
+            f"【前日頂／前日底】前日頂 {fmt_px(c.pdh, c.digits)} ／ 前日底 {fmt_px(c.pdl, c.digits)}\n"
+            f"【前日兜形單峰 POC】{poc_str}\n"
+            f"【DXY 貨幣背馳】{c.dxy_smt_note}\n"
+            f"【前方對家藍線錢】{'；'.join(blue_list) if blue_list else '暫無明顯近距平頂底'}\n"
+            f"【H1 雷達狀態】{c.h1_status}｜【M15 雷達狀態】{c.m15_status}\n"
+            f"【紅星新聞窗】{news_headline}"
+        ),
+    }
+
+
+def _build_signal_facts(s: RadarSignal, c: SymbolContext, scan_time_hkt: str, news_headline: str) -> Dict[str, object]:
+    base = _build_symbol_facts(c, scan_time_hkt, news_headline)
+    d_zh = "買升" if s.direction == +1 else "買跌"
+    tier_zh = TIER_LABEL_ZH.get(s.tier, s.tier)
+    is_l2 = s.alert_level == "LEVEL_2_ACTIONABLE"
+    lvl_txt = f"可執行高共鳴靚位（{tier_zh}・{s.score:.1f}/12 分）" if is_l2 else "把脈起手預警（未落單）"
+
+    sig_lines = [
+        f"【訊號類型】{lvl_txt}",
+        f"【戰術與方向】{s.engine_zh}｜週期 {s.timeframe}｜方向：{d_zh}",
+        f"【觸發 K 線】{s.bar_time.strftime('%Y-%m-%d %H:%M HKT')}（{s.bars_ago} 根前）",
+        f"【參考關鍵位】{s.ref_label_zh}：{fmt_px(s.ref_level, c.digits)}",
+    ]
+    if is_l2:
+        if s.entry2_price is not None:
+            sig_lines.append(f"【掛兩槍參考】第一槍(40%禁區邊皮) {fmt_px(s.entry1_price, c.digits)} ｜ 第二槍(60% 0.618) {fmt_px(s.entry2_price, c.digits)}")
+        else:
+            sig_lines.append(f"【突破切入位】{fmt_px(s.entry1_price, c.digits)}")
+        sig_lines.append(
+            f"【止蝕與逐關目標】止蝕 {fmt_px(s.sl_price, c.digits)} ｜ 第一關 {fmt_px(s.tp1_price, c.digits)} ({s.planned_rr_tp1:.2f}R) ｜ 第二關 {fmt_px(s.tp2_price, c.digits)} ｜ 第三關 {fmt_px(s.tp3_price, c.digits)}"
+        )
+        sig_lines.append(f"【點差成本與注碼】{s.cost_in_r:.3f}R（{s.cost_status}）｜建議：{s.risk_suggestion}")
+        if s.score_breakdown:
+            bkd_txt = "、".join(f"{k}+{v:.1f}" for k, v in s.score_breakdown.items())
+            sig_lines.append(f"【共鳴評分明細】{bkd_txt}")
+    else:
+        if np.isfinite(s.sl_price):
+            sig_lines.append(f"【洗倉防守極值】{fmt_px(s.sl_price, c.digits)}")
+    sig_lines.append(f"【雷達摘要】{s.summary}")
+
+    return {
+        "kind": "L2" if is_l2 else "L1",
+        "title": f"{c.display_name} [{s.timeframe}] {d_zh}",
+        "subtitle": f"{s.engine_zh}｜關鍵位 {s.ref_label_zh} {fmt_px(s.ref_level, c.digits)}",
+        "chart_img_id": f"img_sig_{_safe_dom_id(s.signal_uid)}",
+        "summary_text": "\n".join(sig_lines) + "\n---\n" + str(base["summary_text"]),
+    }
 
 
 def render_dashboard_html(
@@ -116,11 +227,17 @@ def render_dashboard_html(
 
     n_lvl = str(news_guard.get("level", "CLEAR"))
     n_cls = "news-danger" if n_lvl == "DANGER" else ("news-caution" if n_lvl == "CAUTION" else "news-clear")
-    n_head = html.escape(str(news_guard.get("headline", "")))
+    n_head_raw = str(news_guard.get("headline", ""))
+    n_head = html.escape(n_head_raw)
+
+    coach_map: Dict[str, Dict[str, object]] = {}
 
     # 1. 全品種大包細（Top-Down）市況總表
     matrix_rows: List[str] = []
     for c in contexts:
+        ctx_key = f"sym_{c.symbol}"
+        coach_map[ctx_key] = _build_symbol_facts(c, now_hkt, n_head_raw)
+
         mtn_flags = []
         if c.mountain_long_warn:
             mtn_flags.append(_badge("前方撞山（D1 阻力區）", "b-orange"))
@@ -134,7 +251,8 @@ def render_dashboard_html(
         lag_m15 = f"{c.lag_m15_min:.0f}分" if np.isfinite(c.lag_m15_min) else "—"
 
         btn_chart = f'<button class="mini-btn" id="btn_ctx_{c.symbol}" onclick="toggleCtx(\'ctx_{c.symbol}\', this)">展開結構圖</button>' if c.context_chart_path else "—"
-        ctx_img = _embed_img_tag(c.context_chart_path, f"{c.display_name} H1 市況結構圖")
+        btn_ask = f'<button class="ask-btn ask-btn-sm" onclick="openCoach(\'{ctx_key}\')">💬 問教練</button>'
+        ctx_img = _embed_img_tag(c.context_chart_path, f"{c.display_name} H1 市況結構圖", img_id=f"img_ctx_{c.symbol}")
 
         matrix_rows.append(
             f"""
@@ -142,14 +260,14 @@ def render_dashboard_html(
               <td><strong>{html.escape(c.display_name)}</strong><br><span class="sub">{html.escape(c.asset_class)}</span></td>
               <td class="mono"><strong>{fmt_px(c.last_price, c.digits)}</strong><br><span class="sub">實時點差: {fmt_px(c.live_spread, c.digits)}</span></td>
               <td>{_d1_badge(c.d1_bias)}<br>{mtn_html}</td>
-              <td>{_h4_badge(c)}</td>
+              <td>{_h4_badge(c)}<br><span class="sub">{html.escape(_watch_hint(c))}</span></td>
               <td class="sub">{html.escape(c.mon_zone_label)}<br>星期一開市價: <span class="mono">{fmt_px(c.mon_open, c.digits)}</span></td>
               <td>{smt_html}</td>
               <td class="mono">{poc_html}</td>
               <td>{_status_badge(c.h1_status)}</td>
               <td>{_status_badge(c.m15_status)}</td>
               <td class="mono sub">H1: {lag_h1}<br>M15: {lag_m15}</td>
-              <td>{btn_chart}</td>
+              <td class="act-cell">{btn_chart} {btn_ask}</td>
             </tr>
             <tr id="ctx_{c.symbol}" class="ctx-drawer" style="display:none;">
               <td colspan="11" style="padding:14px 16px; background:#140e0c;">{ctx_img}</td>
@@ -157,10 +275,13 @@ def render_dashboard_html(
             """
         )
 
-    # 2. 可執行高共鳴靚位卡片（附 Aimenzone 招牌橙色摘要盒 + 粉紅圓形序號核對清單）
+    # 2. 可執行高共鳴靚位卡片
     l2_cards: List[str] = []
     for s in l2_signals:
         c = ctx_by_sym[s.symbol]
+        sig_key = f"sig_{_safe_dom_id(s.signal_uid)}"
+        coach_map[sig_key] = _build_signal_facts(s, c, now_hkt, n_head_raw)
+
         d_cls = "b-green" if s.direction == +1 else "b-red"
         d_txt = "買升" if s.direction == +1 else "買跌"
         t_cls = "b-pink" if s.tier == "S" else ("b-orange" if s.tier == "A" else "b-gray")
@@ -168,7 +289,7 @@ def render_dashboard_html(
         c_cls = "b-green" if s.cost_status == "GREEN" else ("b-orange" if s.cost_status == "YELLOW" else "b-danger")
         c_zh = {"GREEN": "健康", "YELLOW": "偏高注意滑價", "RED": "過高建議放棄"}.get(s.cost_status, "")
 
-        chart_img = _embed_img_tag(s.chart_path, f"{c.display_name} [{s.timeframe}] {s.engine_zh}")
+        chart_img = _embed_img_tag(s.chart_path, f"{c.display_name} [{s.timeframe}] {s.engine_zh}", img_id=f"img_sig_{_safe_dom_id(s.signal_uid)}")
         bkd_items = "".join(
             f'<div class="bkd-pill"><span>{html.escape(k)}</span><strong>+{v:.1f}</strong></div>'
             for k, v in s.score_breakdown.items()
@@ -188,7 +309,10 @@ def render_dashboard_html(
                   {_badge(f"{tier_zh}・{s.score:.1f} / 12 分", t_cls)}
                   {_badge(f"點差成本 {s.cost_in_r:.3f}R ({c_zh})", c_cls)}
                 </div>
-                <div class="sub mono">觸發 K 線：{s.bar_time.strftime('%Y-%m-%d %H:%M HKT')}（{s.bars_ago} 根前）｜編號：{html.escape(s.signal_uid)}</div>
+                <div class="card-head-right">
+                  <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')}（{s.bars_ago}根前）</span>
+                  <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
+                </div>
               </div>
               <div class="orange-callout">{html.escape(s.summary)}</div>
               <div class="bkd-row">{bkd_items}</div>
@@ -219,15 +343,18 @@ def render_dashboard_html(
             """
         )
 
-    l2_html = "\n".join(l2_cards) if l2_cards else '<div class="empty-box">目前 H1 / M15 暫無剛觸發的可執行高共鳴靚位（請耐心等待歐美盤／恒指核心流動性時窗，寧缺毋濫；下方 <strong>02 把脈起手預警</strong> 可先開圖留意）。</div>'
+    l2_html = "\n".join(l2_cards) if l2_cards else '<div class="empty-box">目前 H1 / M15 暫無剛觸發的可執行高共鳴靚位（請耐心等待歐美盤／恒指核心流動性時窗，寧缺毋濫；下方 <strong>02 把脈起手預警</strong> 或 <strong>03 市況總表</strong> 任何品種都可以按「💬 問教練」直接把脈發問）。</div>'
 
     # 3. 把脈起手預警圖卡
     l1_cards: List[str] = []
     for s in l1_signals:
         c = ctx_by_sym[s.symbol]
+        sig_key = f"sig_{_safe_dom_id(s.signal_uid)}"
+        coach_map[sig_key] = _build_signal_facts(s, c, now_hkt, n_head_raw)
+
         d_cls = "b-green" if s.direction == +1 else "b-red"
         d_txt = "傾向買升" if s.direction == +1 else "傾向買跌"
-        chart_img = _embed_img_tag(s.chart_path, f"{c.display_name} [{s.timeframe}] {s.engine_zh}")
+        chart_img = _embed_img_tag(s.chart_path, f"{c.display_name} [{s.timeframe}] {s.engine_zh}", img_id=f"img_sig_{_safe_dom_id(s.signal_uid)}")
         l1_cards.append(
             f"""
             <div class="subcard subcard-l1 reveal">
@@ -238,14 +365,17 @@ def render_dashboard_html(
                   {_badge(s.engine_zh, "b-orange")}
                   {_badge(d_txt, d_cls)}
                 </div>
-                <div class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')} ｜ 關鍵位 {html.escape(s.ref_label_zh)}：{fmt_px(s.ref_level, c.digits)}</div>
+                <div class="card-head-right">
+                  <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')} ｜ {html.escape(s.ref_label_zh)} {fmt_px(s.ref_level, c.digits)}</span>
+                  <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
+                </div>
               </div>
               <div class="orange-callout orange-callout-sm">{html.escape(s.summary)}</div>
               {chart_img}
             </div>
             """
         )
-    l1_html = "\n".join(l1_cards) if l1_cards else '<div class="empty-box">暫無把脈起手預警。你可以喺下方 <strong>03 市況總表</strong> 點擊任何品種嘅「展開結構圖」查看現時盤面。</div>'
+    l1_html = "\n".join(l1_cards) if l1_cards else '<div class="empty-box">暫無把脈起手預警。你可以喺下方 <strong>03 市況總表</strong> 點擊任何品種嘅「展開結構圖」或「💬 問教練」直接把脈問答。</div>'
 
     # 4. 本週高衝擊紅星財經日曆
     ev_list = news_guard.get("all_week", [])
@@ -261,6 +391,9 @@ def render_dashboard_html(
             f"<td class='mono'>{html.escape(ev['forecast'])} / {html.escape(ev['previous'])}</td><td class='mono'>{rel_str}</td></tr>"
         )
     news_tbl_html = "\n".join(news_rows) if news_rows else '<tr><td colspan="5" class="muted">本週已無剩餘 USD/EUR/GBP/JPY/CNY 高衝擊紅星數據。</td></tr>'
+
+    # 避免 HTML 內嵌 JSON 遇到 `</` 截斷 script tag
+    coach_json = json.dumps(coach_map, ensure_ascii=False).replace("</", "<\\/")
 
     refresh_meta = '<meta http-equiv="refresh" content="60">' if watch_mode else ('<meta http-equiv="refresh" content="300">' if cloud_mode else "")
     mode_label = "雲端自動巡航（GitHub Actions 每15分更新）" if cloud_mode else ("自動巡航（60秒自動更新）" if watch_mode else "單次即時快照")
@@ -307,7 +440,7 @@ def render_dashboard_html(
       -webkit-font-smoothing: antialiased;
     }}
 
-    /* === Sticky Pure-Black Top Navbar (aimenzone style) === */
+    /* === Sticky Pure-Black Top Navbar === */
     .navbar {{
       position: sticky;
       top: 0;
@@ -324,7 +457,7 @@ def render_dashboard_html(
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }}
     .brand {{
       display: flex;
@@ -333,19 +466,15 @@ def render_dashboard_html(
       text-decoration: none;
       color: #fff;
     }}
-    .brand-txt {{
-      display: flex;
-      flex-direction: column;
-      line-height: 1.15;
-    }}
+    .brand-txt {{ display: flex; flex-direction: column; line-height: 1.15; }}
     .brand-txt strong {{ font-size: 14.5px; letter-spacing: 0.04em; color: #fff; }}
     .brand-txt span {{ font-size: 11px; color: var(--muted); }}
-    .nav-actions {{ display: flex; align-items: center; gap: 10px; }}
+    .nav-actions {{ display: flex; align-items: center; gap: 8px; }}
     .pill-cta {{
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      padding: 5px 6px 5px 15px;
+      gap: 9px;
+      padding: 5px 6px 5px 14px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.72);
       background: #0a0a0a;
@@ -356,11 +485,7 @@ def render_dashboard_html(
       text-decoration: none;
       transition: border-color 0.25s ease, transform 0.2s ease, background 0.25s ease;
     }}
-    .pill-cta:hover {{
-      border-color: var(--orange);
-      background: #1a1311;
-      transform: translateY(-1px);
-    }}
+    .pill-cta:hover {{ border-color: var(--orange); background: #1a1311; transform: translateY(-1px); }}
     .pill-arrow {{
       width: 24px;
       height: 24px;
@@ -375,8 +500,20 @@ def render_dashboard_html(
       transition: transform 0.25s ease;
     }}
     .pill-cta:hover .pill-arrow {{ transform: translateX(2px); }}
+    .nav-cfg-btn {{
+      background: #1c1512;
+      color: var(--text-soft);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }}
+    .nav-cfg-btn:hover {{ border-color: var(--orange); color: #fff; }}
 
-    /* === Animated Hero Section (aimenzone dot-canvas + rotating motto + brush ring) === */
+    /* === Animated Hero === */
     .hero {{
       position: relative;
       background-color: var(--hero-bg);
@@ -396,11 +533,7 @@ def render_dashboard_html(
       gap: 24px;
       align-items: center;
     }}
-    .motto-stage {{
-      position: relative;
-      min-height: 78px;
-      margin-bottom: 12px;
-    }}
+    .motto-stage {{ position: relative; min-height: 78px; margin-bottom: 12px; }}
     .motto-slide {{
       position: absolute;
       inset: 0;
@@ -417,25 +550,9 @@ def render_dashboard_html(
       transition: opacity 0.65s cubic-bezier(.22,.61,.36,1), transform 0.65s cubic-bezier(.22,.61,.36,1);
       pointer-events: none;
     }}
-    .motto-slide.active {{
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-    }}
-    .hero-sub {{
-      margin: 0 0 18px;
-      font-size: 13.5px;
-      color: var(--text-soft);
-      max-width: 680px;
-    }}
-    .hero-meta {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 14px;
-      align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-    }}
+    .motto-slide.active {{ opacity: 1; transform: translateY(0); pointer-events: auto; }}
+    .hero-sub {{ margin: 0 0 18px; font-size: 13.5px; color: var(--text-soft); max-width: 680px; }}
+    .hero-meta {{ display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: var(--muted); }}
     .hero-meta strong {{ color: #ffffff; }}
     .live-dot {{
       display: inline-block;
@@ -452,254 +569,74 @@ def render_dashboard_html(
       70% {{ box-shadow: 0 0 0 9px rgba(34, 197, 94, 0); }}
       100% {{ box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }}
     }}
+    .hero-emblem {{ display: flex; justify-content: center; align-items: center; }}
+    .emblem-brush-outer {{ transform-origin: 120px 120px; animation: brushDraw 2.2s cubic-bezier(.25,.8,.25,1) forwards, slowSpin 26s linear 2.2s infinite; }}
+    .emblem-brush-inner {{ transform-origin: 120px 120px; animation: brushDrawInner 2.5s ease-out forwards, slowSpinRev 34s linear 2.5s infinite; }}
+    .emblem-square {{ transform-origin: 120px 120px; animation: floatSquare 7s ease-in-out infinite; }}
+    .emblem-diamond {{ animation: glowDiamond 3.6s ease-in-out infinite; }}
+    @keyframes brushDraw {{ 0% {{ stroke-dashoffset: 565; }} 100% {{ stroke-dashoffset: 48; }} }}
+    @keyframes brushDrawInner {{ 0% {{ stroke-dashoffset: 515; }} 100% {{ stroke-dashoffset: 0; }} }}
+    @keyframes slowSpin {{ from {{ transform: rotate(0deg); }} to {{ transform: rotate(360deg); }} }}
+    @keyframes slowSpinRev {{ from {{ transform: rotate(360deg); }} to {{ transform: rotate(0deg); }} }}
+    @keyframes floatSquare {{ 0%, 100% {{ transform: rotate(-11deg) scale(1); }} 50% {{ transform: rotate(-6deg) scale(1.03); }} }}
+    @keyframes glowDiamond {{ 0%, 100% {{ filter: drop-shadow(0 0 3px rgba(245,147,50,0.4)); }} 50% {{ filter: drop-shadow(0 0 11px rgba(245,147,50,0.95)); }} }}
+    .hero-chevron {{ text-align: center; padding-bottom: 10px; color: rgba(255,255,255,0.45); font-size: 18px; animation: bounceDown 2.2s ease-in-out infinite; }}
+    @keyframes bounceDown {{ 0%, 100% {{ transform: translateY(0); opacity: 0.45; }} 50% {{ transform: translateY(5px); opacity: 0.9; }} }}
 
-    /* Animated Brush-Stroke Emblem */
-    .hero-emblem {{
-      display: flex;
-      justify-content: center;
-      align-items: center;
-    }}
-    .emblem-brush-outer {{
-      transform-origin: 120px 120px;
-      animation: brushDraw 2.2s cubic-bezier(.25,.8,.25,1) forwards, slowSpin 26s linear 2.2s infinite;
-    }}
-    .emblem-brush-inner {{
-      transform-origin: 120px 120px;
-      animation: brushDrawInner 2.5s ease-out forwards, slowSpinRev 34s linear 2.5s infinite;
-    }}
-    .emblem-square {{
-      transform-origin: 120px 120px;
-      animation: floatSquare 7s ease-in-out infinite;
-    }}
-    .emblem-diamond {{
-      animation: glowDiamond 3.6s ease-in-out infinite;
-    }}
-    @keyframes brushDraw {{
-      0% {{ stroke-dashoffset: 565; }}
-      100% {{ stroke-dashoffset: 48; }}
-    }}
-    @keyframes brushDrawInner {{
-      0% {{ stroke-dashoffset: 515; }}
-      100% {{ stroke-dashoffset: 0; }}
-    }}
-    @keyframes slowSpin {{
-      from {{ transform: rotate(0deg); }}
-      to {{ transform: rotate(360deg); }}
-    }}
-    @keyframes slowSpinRev {{
-      from {{ transform: rotate(360deg); }}
-      to {{ transform: rotate(0deg); }}
-    }}
-    @keyframes floatSquare {{
-      0%, 100% {{ transform: rotate(-11deg) scale(1); }}
-      50% {{ transform: rotate(-6deg) scale(1.03); }}
-    }}
-    @keyframes glowDiamond {{
-      0%, 100% {{ filter: drop-shadow(0 0 3px rgba(245,147,50,0.4)); }}
-      50% {{ filter: drop-shadow(0 0 11px rgba(245,147,50,0.95)); }}
-    }}
-    .hero-chevron {{
-      text-align: center;
-      padding-bottom: 10px;
-      color: rgba(255,255,255,0.45);
-      font-size: 18px;
-      animation: bounceDown 2.2s ease-in-out infinite;
-    }}
-    @keyframes bounceDown {{
-      0%, 100% {{ transform: translateY(0); opacity: 0.45; }}
-      50% {{ transform: translateY(5px); opacity: 0.9; }}
-    }}
-
-    /* === Main Content Container === */
-    .wrap {{
-      max-width: 1380px;
-      margin: 0 auto;
-      padding: 20px 22px 68px;
-    }}
+    /* === Main Content === */
+    .wrap {{ max-width: 1380px; margin: 0 auto; padding: 20px 22px 68px; }}
     .sub {{ font-size: 12px; color: var(--muted); }}
     .mono {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }}
 
-    /* News Banner */
-    .news-banner {{
-      padding: 13px 18px;
-      border-radius: 14px;
-      margin-bottom: 16px;
-      font-weight: 600;
-      font-size: 13.5px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }}
+    .news-banner {{ padding: 13px 18px; border-radius: 14px; margin-bottom: 16px; font-weight: 600; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }}
     .news-clear {{ background: #162a20; border: 1px solid #22c55e; color: #dcfce7; }}
     .news-caution {{ background: #38230c; border: 1px solid var(--orange); color: #ffedd5; }}
     .news-danger {{ background: #451212; border: 1px solid #ef4444; color: #fee2e2; }}
 
-    /* KPI Strip */
-    .kpi-strip {{
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-      margin-bottom: 24px;
-    }}
-    .kpi {{
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px 16px;
-      transition: border-color 0.25s ease, transform 0.25s ease;
-    }}
+    .kpi-strip {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }}
+    .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; transition: border-color 0.25s ease, transform 0.25s ease; }}
     .kpi:hover {{ border-color: var(--border-warm); transform: translateY(-2px); }}
     .kpi .k-lbl {{ font-size: 12px; color: var(--muted); }}
     .kpi .k-val {{ font-size: 22px; font-weight: 800; margin-top: 5px; color: #fff; }}
 
-    /* === Aimenzone Signature Numbered Section Card (01 / 02 / 03 / 04) === */
-    .sec-card {{
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 22px 22px 24px;
-      margin-bottom: 24px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-    }}
-    .sec-top {{
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      flex-wrap: wrap;
-      gap: 12px;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.07);
-    }}
-    .sec-id-wrap {{
-      display: flex;
-      align-items: baseline;
-      gap: 14px;
-      flex-wrap: wrap;
-    }}
-    .sec-num {{
-      font-size: 38px;
-      font-weight: 900;
-      line-height: 1;
-      color: #ffffff;
-      letter-spacing: -0.03em;
-    }}
-    .sec-titles h2 {{
-      margin: 0;
-      font-size: 18px;
-      font-weight: 800;
-      color: #ffffff;
-    }}
-    .sec-titles p {{
-      margin: 3px 0 0;
-      font-size: 12.5px;
-      color: var(--muted);
-    }}
+    .sec-card {{ background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 22px 22px 24px; margin-bottom: 24px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); }}
+    .sec-top {{ display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.07); }}
+    .sec-id-wrap {{ display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }}
+    .sec-num {{ font-size: 38px; font-weight: 900; line-height: 1; color: #ffffff; letter-spacing: -0.03em; }}
+    .sec-titles h2 {{ margin: 0; font-size: 18px; font-weight: 800; color: #ffffff; }}
+    .sec-titles p {{ margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }}
 
-    /* Signature Aimenzone Orange Summary Callout */
-    .orange-callout {{
-      background: var(--orange);
-      color: #140f0d;
-      font-weight: 700;
-      font-size: 13.5px;
-      line-height: 1.55;
-      padding: 12px 15px;
-      border-radius: 12px;
-      margin: 10px 0 12px;
-      box-shadow: 0 4px 16px rgba(245, 147, 50, 0.22);
-    }}
-    .orange-callout-sm {{
-      font-size: 13px;
-      padding: 10px 13px;
-    }}
+    .orange-callout {{ background: var(--orange); color: #140f0d; font-weight: 700; font-size: 13.5px; line-height: 1.55; padding: 12px 15px; border-radius: 12px; margin: 10px 0 12px; box-shadow: 0 4px 16px rgba(245, 147, 50, 0.22); }}
+    .orange-callout-sm {{ font-size: 13px; padding: 10px 13px; }}
 
-    /* Subcards (Signals) */
-    .subcard {{
-      background: var(--subcard);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 15px 16px;
-      margin-bottom: 14px;
-      transition: border-color 0.25s ease;
-    }}
+    .subcard {{ background: var(--subcard); border: 1px solid var(--border); border-radius: 16px; padding: 15px 16px; margin-bottom: 14px; transition: border-color 0.25s ease; }}
     .subcard:hover {{ border-color: var(--border-warm); }}
     .subcard-l2 {{ border-left: 4px solid var(--pink); }}
     .subcard-l1 {{ border-left: 4px solid var(--orange); }}
-    .card-head {{
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 6px;
-    }}
+    .card-head {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }}
+    .card-head-right {{ display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }}
     .sym-title {{ font-size: 17px; font-weight: 800; margin-right: 6px; color: #fff; }}
     .bkd-row {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }}
-    .bkd-pill {{
-      background: var(--surface);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 8px;
-      padding: 3px 9px;
-      font-size: 12px;
-      display: flex;
-      gap: 6px;
-    }}
+    .bkd-pill {{ background: var(--surface); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 3px 9px; font-size: 12px; display: flex; gap: 6px; }}
     .bkd-pill span {{ color: var(--muted); }}
     .bkd-pill strong {{ color: var(--orange); }}
     .card-grid {{ display: grid; grid-template-columns: 1.7fr 1fr; gap: 14px; align-items: start; }}
     @media (max-width: 1050px) {{ .card-grid {{ grid-template-columns: 1fr; }} }}
-    .chart-img {{
-      width: 100%;
-      border-radius: 10px;
-      border: 1px solid rgba(255,255,255,0.10);
-      display: block;
-      margin-top: 6px;
-      cursor: zoom-in;
-      transition: border-color 0.2s ease;
-    }}
+    .chart-img {{ width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,0.10); display: block; margin-top: 6px; cursor: zoom-in; transition: border-color 0.2s ease; }}
     .chart-img:hover {{ border-color: var(--orange); }}
     .img-miss {{ padding: 14px; background: var(--surface); border: 1px dashed rgba(255,255,255,0.18); border-radius: 10px; color: var(--muted); font-size: 12.5px; text-align: center; margin-top: 6px; }}
 
-    /* Plan Box + Aimenzone Pink Numbered Checklist */
-    .plan-box {{
-      background: var(--surface);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 14px;
-      padding: 13px 15px;
-    }}
+    .plan-box {{ background: var(--surface); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 13px 15px; }}
     .plan-box h4 {{ margin: 0 0 8px; font-size: 13.5px; color: var(--orange); }}
     .mini-tbl {{ width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }}
     .mini-tbl td {{ padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,0.06); }}
     .mini-tbl td:last-child {{ text-align: right; }}
     .green {{ color: #4ade80; font-weight: 700; }}
     .red {{ color: #f87171; font-weight: 700; }}
-    .chk-row {{
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      font-size: 12.5px;
-      color: var(--text-soft);
-      margin: 8px 0;
-      cursor: pointer;
-    }}
+    .chk-row {{ display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text-soft); margin: 8px 0; cursor: pointer; }}
     .chk-row input {{ margin-top: 3px; accent-color: var(--pink); }}
-    .pink-num {{
-      flex-shrink: 0;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: var(--pink);
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 800;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }}
+    .pink-num {{ flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--pink); color: #ffffff; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }}
 
-    /* Badges & Buttons */
     .badge {{ display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; margin-right: 4px; white-space: nowrap; }}
     .b-green {{ background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }}
     .b-red {{ background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }}
@@ -710,71 +647,43 @@ def render_dashboard_html(
     .b-muted {{ background: rgba(255, 255, 255, 0.05); color: var(--muted); }}
     .muted {{ color: var(--muted); font-size: 12px; }}
 
-    .mini-btn {{
-      background: #140f0d;
-      color: #ffffff;
-      border: 1px solid rgba(245, 147, 50, 0.65);
-      padding: 5px 11px;
-      border-radius: 999px;
-      cursor: pointer;
-      font-size: 11.5px;
-      font-weight: 700;
-      transition: all 0.2s ease;
-    }}
+    .mini-btn {{ background: #140f0d; color: #ffffff; border: 1px solid rgba(245, 147, 50, 0.65); padding: 5px 10px; border-radius: 999px; cursor: pointer; font-size: 11.5px; font-weight: 700; transition: all 0.2s ease; white-space: nowrap; }}
     .mini-btn:hover {{ background: var(--orange); color: #140f0d; border-color: var(--orange); }}
 
-    .filter-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }}
-    .filter-btn {{
-      background: var(--surface);
-      color: var(--text-soft);
-      border: 1px solid rgba(255,255,255,0.14);
-      padding: 6px 14px;
+    .ask-btn {{
+      background: linear-gradient(135deg, #f59332, #e94b8a);
+      color: #ffffff;
+      border: none;
+      padding: 6px 13px;
       border-radius: 999px;
       cursor: pointer;
-      font-size: 12.5px;
-      font-weight: 600;
-      transition: all 0.2s ease;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(245, 147, 50, 0.28);
+      transition: transform 0.18s ease, box-shadow 0.2s ease;
     }}
+    .ask-btn:hover {{ transform: translateY(-1px); box-shadow: 0 6px 18px rgba(233, 75, 138, 0.36); }}
+    .ask-btn-sm {{ padding: 5px 10px; font-size: 11.5px; }}
+    .act-cell {{ white-space: nowrap; display: flex; gap: 6px; align-items: center; }}
+
+    .filter-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }}
+    .filter-btn {{ background: var(--surface); color: var(--text-soft); border: 1px solid rgba(255,255,255,0.14); padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px; font-weight: 600; transition: all 0.2s ease; }}
     .filter-btn.active {{ background: var(--orange); border-color: var(--orange); color: #140f0d; font-weight: 800; }}
 
-    /* Tables */
-    .tbl-scroll {{
-      width: 100%;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--subcard);
-    }}
-    table.matrix {{ width: 100%; min-width: 860px; border-collapse: collapse; font-size: 13px; }}
+    .tbl-scroll {{ width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 14px; border: 1px solid var(--border); background: var(--subcard); }}
+    table.matrix {{ width: 100%; min-width: 920px; border-collapse: collapse; font-size: 13px; }}
     table.matrix th, table.matrix td {{ padding: 11px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); text-align: left; vertical-align: middle; }}
     table.matrix th {{ background: #140f0d; color: var(--orange); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }}
     table.matrix tr:hover {{ background: rgba(245, 147, 50, 0.05); }}
     .row-hot {{ background: rgba(220, 38, 38, 0.20) !important; }}
 
     .l1-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 14px; }}
-    .empty-box {{
-      background: var(--surface);
-      border: 1px dashed rgba(245, 147, 50, 0.30);
-      border-radius: 14px;
-      padding: 20px;
-      color: var(--muted);
-      text-align: center;
-      font-size: 13.5px;
-    }}
+    .empty-box {{ background: var(--surface); border: 1px dashed rgba(245, 147, 50, 0.30); border-radius: 14px; padding: 20px; color: var(--muted); text-align: center; font-size: 13.5px; }}
 
-    /* Scroll Reveal Animation */
-    .reveal {{
-      opacity: 0;
-      transform: translateY(18px);
-      transition: opacity 0.55s cubic-bezier(.22,.61,.36,1), transform 0.55s cubic-bezier(.22,.61,.36,1);
-    }}
-    .reveal.visible {{
-      opacity: 1;
-      transform: translateY(0);
-    }}
+    .reveal {{ opacity: 0; transform: translateY(18px); transition: opacity 0.55s cubic-bezier(.22,.61,.36,1), transform 0.55s cubic-bezier(.22,.61,.36,1); }}
+    .reveal.visible {{ opacity: 1; transform: translateY(0); }}
 
-    /* Floating Aimenzone Orange Back-to-Top Button */
     .fab-top {{
       position: fixed;
       right: 18px;
@@ -801,17 +710,243 @@ def render_dashboard_html(
     .fab-top.show {{ opacity: 1; pointer-events: auto; transform: translateY(0); }}
     .fab-top:hover {{ background: var(--orange-deep); transform: translateY(-2px); }}
 
-    /* Lightbox */
     .lightbox {{ position: fixed; inset: 0; background: rgba(10, 8, 7, 0.95); display: none; align-items: center; justify-content: center; z-index: 9999; padding: 14px; cursor: zoom-out; }}
     .lightbox.open {{ display: flex; flex-direction: column; gap: 10px; }}
     .lightbox img {{ max-width: 98vw; max-height: 86vh; border-radius: 12px; border: 1px solid rgba(245,147,50,0.45); box-shadow: 0 20px 60px rgba(0,0,0,0.75); }}
     .lightbox-cap {{ color: var(--text-soft); font-size: 12.5px; text-align: center; }}
 
+    /* === Cycle 3 AI Coach Slide-Up Drawer === */
+    .coach-backdrop {{
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 6, 5, 0.78);
+      backdrop-filter: blur(4px);
+      z-index: 900;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }}
+    .coach-backdrop.open {{ display: flex; }}
+    .coach-sheet {{
+      width: 100%;
+      max-width: 720px;
+      height: min(88vh, 760px);
+      background: #1a1311;
+      border: 1px solid rgba(245, 147, 50, 0.35);
+      border-bottom: none;
+      border-radius: 22px 22px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -16px 50px rgba(0,0,0,0.65);
+      animation: sheetUp 0.25s cubic-bezier(.22,.61,.36,1);
+    }}
+    @keyframes sheetUp {{ from {{ transform: translateY(40px); opacity: 0.7; }} to {{ transform: translateY(0); opacity: 1; }} }}
+    .coach-head {{
+      background: #0a0a0a;
+      padding: 13px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }}
+    .coach-head-title {{ font-size: 15px; font-weight: 800; color: #fff; }}
+    .coach-head-sub {{ font-size: 11.5px; color: var(--orange); margin-top: 2px; }}
+    .coach-head-btns {{ display: flex; align-items: center; gap: 6px; flex-shrink: 0; }}
+    .icon-btn {{
+      background: #241b18;
+      color: var(--text-soft);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .icon-btn:hover {{ border-color: var(--orange); color: #fff; }}
+    .coach-toolbar {{
+      background: #211815;
+      padding: 8px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-soft);
+    }}
+    .coach-toolbar label {{ display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }}
+    .coach-toolbar input[type="checkbox"] {{ accent-color: var(--orange); }}
+    .quick-chips {{
+      padding: 8px 14px 4px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-shrink: 0;
+    }}
+    .chip {{
+      flex-shrink: 0;
+      background: #241b18;
+      color: #fdba74;
+      border: 1px solid rgba(245, 147, 50, 0.35);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .chip:hover {{ background: var(--orange); color: #140f0d; }}
+    .coach-msgs {{
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .msg {{
+      max-width: 92%;
+      padding: 10px 13px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      line-height: 1.58;
+      word-break: break-word;
+    }}
+    .msg-user {{
+      align-self: flex-end;
+      background: var(--orange);
+      color: #140f0d;
+      font-weight: 600;
+      border-bottom-right-radius: 4px;
+    }}
+    .msg-ai {{
+      align-self: flex-start;
+      background: #241b18;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-bottom-left-radius: 4px;
+    }}
+    .msg-ai strong {{ color: #fdba74; }}
+    .msg-ai code {{ background: #140f0d; color: #f9a8d4; padding: 1px 5px; border-radius: 5px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }}
+    .msg-ai ul {{ margin: 6px 0; padding-left: 18px; }}
+    .msg-ai li {{ margin: 3px 0; }}
+    .msg-sys {{
+      align-self: center;
+      background: #140f0d;
+      color: var(--muted);
+      border: 1px dashed rgba(245, 147, 50, 0.30);
+      font-size: 12px;
+      text-align: center;
+      max-width: 100%;
+    }}
+    .msg-imgs {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }}
+    .msg-imgs img {{ max-height: 92px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.25); }}
+    .attach-preview {{
+      display: none;
+      padding: 6px 14px;
+      background: #140f0d;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      gap: 8px;
+      align-items: center;
+      overflow-x: auto;
+    }}
+    .attach-preview.has-items {{ display: flex; }}
+    .att-thumb {{ position: relative; flex-shrink: 0; }}
+    .att-thumb img {{ height: 52px; border-radius: 8px; border: 1px solid var(--orange); display: block; }}
+    .att-del {{
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: #dc2626;
+      color: #fff;
+      border: none;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .coach-input-bar {{
+      background: #0a0a0a;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(255,255,255,0.09);
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }}
+    .coach-input-bar textarea {{
+      flex: 1;
+      background: #1c1512;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 14px;
+      padding: 9px 12px;
+      font-family: inherit;
+      font-size: 13.5px;
+      resize: none;
+      min-height: 40px;
+      max-height: 110px;
+      outline: none;
+    }}
+    .coach-input-bar textarea:focus {{ border-color: var(--orange); }}
+    .att-btn {{
+      background: #241b18;
+      color: #fdba74;
+      border: 1px solid rgba(245,147,50,0.45);
+      border-radius: 12px;
+      padding: 9px 11px;
+      font-size: 15px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }}
+    .send-btn {{
+      background: var(--orange);
+      color: #140f0d;
+      border: none;
+      border-radius: 12px;
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      flex-shrink: 0;
+    }}
+    .send-btn:disabled {{ opacity: 0.45; cursor: not-allowed; }}
+
+    /* API Key Settings Panel inside Drawer */
+    .key-panel {{
+      display: none;
+      background: #241b18;
+      border-bottom: 1px solid rgba(245,147,50,0.35);
+      padding: 12px 14px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }}
+    .key-panel.open {{ display: block; }}
+    .key-panel input, .key-panel select {{
+      width: 100%;
+      background: #140f0d;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 13px;
+      margin: 6px 0 8px;
+    }}
+    .key-row {{ display: flex; gap: 8px; flex-wrap: wrap; }}
+    .key-panel a {{ color: var(--orange); font-weight: 700; }}
+
     .mobile-hint {{ display: none; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }}
     @media (max-width: 780px) {{
-      .hero-inner {{ grid-template-columns: 1fr; padding: 24px 14px 14px; gap: 14px; text-align: left; }}
+      .hero-inner {{ grid-template-columns: 1fr; padding: 22px 14px 14px; gap: 14px; }}
       .hero-emblem {{ order: -1; }}
-      .hero-svg {{ width: 148px; height: 148px; }}
+      .hero-svg {{ width: 140px; height: 140px; }}
       .motto-stage {{ min-height: 66px; }}
       .kpi-strip {{ grid-template-columns: repeat(2, 1fr); gap: 8px; }}
       .wrap {{ padding: 14px 12px 64px; }}
@@ -820,10 +955,12 @@ def render_dashboard_html(
       .sec-titles h2 {{ font-size: 16px; }}
       .subcard {{ padding: 12px; }}
       .sym-title {{ font-size: 15.5px; }}
-      .mini-btn, .filter-btn {{ padding: 7px 12px; font-size: 12px; }}
+      .mini-btn, .filter-btn {{ padding: 7px 11px; font-size: 12px; }}
       .mobile-hint {{ display: block; }}
       .navbar {{ padding: 8px 12px; }}
-      .pill-cta {{ font-size: 11.5px; padding: 4px 5px 4px 12px; gap: 7px; }}
+      .pill-cta {{ font-size: 11.5px; padding: 4px 5px 4px 11px; gap: 6px; }}
+      .nav-cfg-btn {{ padding: 5px 9px; font-size: 11.5px; }}
+      .coach-sheet {{ height: 92vh; border-radius: 18px 18px 0 0; }}
     }}
   </style>
 </head>
@@ -838,6 +975,7 @@ def render_dashboard_html(
       </div>
     </a>
     <div class="nav-actions">
+      <button class="nav-cfg-btn" onclick="openCoachSettingsOnly()">⚙️ AI 教練設定</button>
       <a class="pill-cta" href="#sec-matrix">
         <span>市況總表</span>
         <span class="pill-arrow">→</span>
@@ -855,7 +993,7 @@ def render_dashboard_html(
         <h1 class="motto-slide">務實地浪漫。<br><span style="font-size:0.55em;color:#f59332;font-weight:700;">維度一把脈 × 維度二撞盤</span></h1>
       </div>
       <p class="hero-sub">
-        維度二洗 M/W 洗倉撞盤（訂單禁區＋掛兩槍）＋ 維度一入市四式 3（窄幅旗形突破）｜DXY 貨幣背馳｜兜形單峰 POC｜紅星數據黑窗。
+        維度二洗 M/W 洗倉撞盤（訂單禁區＋掛兩槍）＋ 維度一入市四式 3（窄幅旗形突破）｜DXY 貨幣背馳｜兜形單峰 POC｜每個品種可隨時「💬 問 Cycle 3 教練」＋上傳 TradingView 截圖把脈。
       </p>
       <div class="hero-meta">
         <span><span class="live-dot"></span><strong>{now_hkt}</strong></span>
@@ -909,7 +1047,7 @@ def render_dashboard_html(
         <div class="sec-num">02</div>
         <div class="sec-titles">
           <h2>把脈起手預警</h2>
-          <p>已於圖表標出假突破洗倉針腳／窄幅旗面／對家藍線錢，提前開圖把脈等原生段破結構</p>
+          <p>已於圖表標出假突破洗倉針腳／窄幅旗面／對家藍線錢，可按「💬 問 Cycle 3 教練」即時把脈</p>
         </div>
       </div>
     </div>
@@ -925,7 +1063,7 @@ def render_dashboard_html(
         <div class="sec-num">03</div>
         <div class="sec-titles">
           <h2>全品種大包細（Top-Down）市況總表</h2>
-          <p>點擊「展開結構圖」可直接查看任何品種 H1 圖表，點圖可全螢幕放大</p>
+          <p>每個市場均可展開 H1 結構圖，或按「💬 問教練」直接發問／上傳 TradingView 截圖把脈</p>
         </div>
       </div>
       <button class="pill-cta" id="btn_toggle_all" onclick="toggleAllCtx(this)">
@@ -933,13 +1071,13 @@ def render_dashboard_html(
         <span class="pill-arrow">↓</span>
       </button>
     </div>
-    <div class="mobile-hint">👈 手機提示：表格可左右滑動；點擊任何圖表可全螢幕放大</div>
+    <div class="mobile-hint">👈 手機提示：表格可左右滑動；最右邊可「展開結構圖」或「💬 問教練」</div>
     <div class="tbl-scroll">
     <table class="matrix">
       <thead>
         <tr>
           <th>品種</th><th>最新報價／實時點差</th><th>D1 市場狀態與撞山</th><th>H4 市況與橫行位置</th>
-          <th>星期一 06:00 有利區</th><th>DXY 貨幣背馳</th><th>前日兜形單峰 POC</th><th>H1 雷達狀態</th><th>M15 雷達狀態</th><th>數據延遲</th><th>結構圖</th>
+          <th>星期一 06:00 有利區</th><th>DXY 貨幣背馳</th><th>前日兜形單峰 POC</th><th>H1 雷達狀態</th><th>M15 雷達狀態</th><th>數據延遲</th><th>操作</th>
         </tr>
       </thead>
       <tbody>
@@ -980,8 +1118,105 @@ def render_dashboard_html(
   <div id="lightbox_cap" class="lightbox-cap"></div>
 </div>
 
+<!-- Cycle 3 AI Coach Drawer -->
+<div id="coach_backdrop" class="coach-backdrop" onclick="if(event.target===this) closeCoach()">
+  <div class="coach-sheet" role="dialog" aria-label="Cycle 3 AI 教練把脈">
+    <div class="coach-head">
+      <div>
+        <div class="coach-head-title" id="coach_title">💬 Cycle 3 AI 把脈教練</div>
+        <div class="coach-head-sub" id="coach_sub">已自動載入即時盤面數據</div>
+      </div>
+      <div class="coach-head-btns">
+        <button class="icon-btn" onclick="copyCoachContext()" title="複製盤面資料">📋 複製</button>
+        <button class="icon-btn" onclick="toggleKeyPanel()">⚙️ Key</button>
+        <button class="icon-btn" onclick="clearCoachChat()">🗑️ 清空</button>
+        <button class="icon-btn" onclick="closeCoach()">✕</button>
+      </div>
+    </div>
+
+    <div id="key_panel" class="key-panel">
+      <div><strong>🔑 設定免費 Gemini API Key（只需設定一次）</strong></div>
+      <div class="sub" style="margin-top:3px;">
+        前往 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費建立 API Key 並貼上。
+        Key <strong>只會儲存在你呢部手機嘅瀏覽器本機空間（localStorage）</strong>，絕唔會上傳至 GitHub。
+      </div>
+      <input type="password" id="gemini_key_input" placeholder="貼上 AIzaSy... Gemini API Key" autocomplete="off">
+      <select id="gemini_model_select">
+        <option value="gemini-2.5-flash">gemini-2.5-flash（推薦・免費快＋睇圖極準）</option>
+        <option value="gemini-2.5-pro">gemini-2.5-pro（深度把脈分析）</option>
+        <option value="gemini-2.0-flash">gemini-2.0-flash（備用快速模型）</option>
+      </select>
+      <div class="key-row">
+        <button class="send-btn" onclick="saveGeminiKey()">儲存 Key</button>
+        <button class="icon-btn" onclick="clearGeminiKey()">清除 Key</button>
+        <button class="icon-btn" onclick="toggleKeyPanel(false)">收起</button>
+      </div>
+    </div>
+
+    <div class="coach-toolbar">
+      <label><input type="checkbox" id="chk_include_radar_img" checked> 自動附帶最新雷達圖表畀 AI 睇圖</label>
+      <span id="key_status_badge" class="sub"></span>
+    </div>
+
+    <div class="quick-chips">
+      <button class="chip" onclick="sendQuickPrompt('呢個位追唔追得？有冇撞山或犯 Cycle 3 紅線？')">有冇撞山／紅線？</button>
+      <button class="chip" onclick="sendQuickPrompt('幫我按 Cycle 3 大包細，擬定歐盤／美盤兩個後手劇本同關鍵價位')">擬定歐美盤後手劇本</button>
+      <button class="chip" onclick="sendQuickPrompt('點解雷達而家係呢個狀態？要等咩條件先值得出手？')">點解雷達係呢個狀態？</button>
+      <button class="chip" onclick="sendQuickPrompt('如果入場，止蝕同第一二三關減倉推保本應該點擺？')">止蝕同逐關點擺？</button>
+    </div>
+
+    <div id="coach_msgs" class="coach-msgs"></div>
+
+    <div id="attach_preview" class="attach-preview"></div>
+
+    <div class="coach-input-bar">
+      <input type="file" id="coach_file_input" accept="image/*" multiple style="display:none" onchange="handleCoachFiles(this.files)">
+      <button class="att-btn" title="上傳 TradingView 截圖" onclick="document.getElementById('coach_file_input').click()">🖼️</button>
+      <textarea id="coach_input" rows="1" placeholder="問教練（可按左邊 🖼️ 上傳 TradingView 4H/15m 截圖）..." onkeydown="if(event.key==='Enter' && !event.shiftKey){{event.preventDefault();sendCoachMessage();}}"></textarea>
+      <button id="coach_send_btn" class="send-btn" onclick="sendCoachMessage()">發送</button>
+    </div>
+  </div>
+</div>
+
 <script>
-// 1. Hero 語錄輪播動畫（仿 aimenzone.com）
+const RADAR_COACH_MAP = {coach_json};
+
+const CYCLE3_SYSTEM_PROMPT = `你係「Alvin Money Tab Cycle 3」專業實戰把脈教練，負責用嚴謹客觀嘅 Cycle 3 框架幫用戶即時審核潛在交易機會（包括審視雷達即時數據＋用戶上傳嘅 TradingView 截圖）。
+
+【必須嚴格遵守嘅 Cycle 3 原裝用語與規則】
+1. 核心哲學：「Read the Story, Read the Price; Don't be a pattern trader」、大包細（W1/D1→H4→H1/M15）、左至右讀故事；維度一把脈、維度二撞盤；重守不重攻。
+2. 強制用課程原裝用語：
+   - 用「訂單禁區／禁區／禁區邊皮」（勿寫 OB）
+   - 用「原生段破結構／原生段破慣性」（勿寫 BOS）
+   - 用「假突破洗倉／洗 M/W／平 M/W／高低 M/W」（勿寫 Sweep）
+   - 用「黃金比率 0.50 / 0.618 / 0.88」（勿寫 Fib）
+   - 用「買升／買跌／上升／下跌／中性」（勿寫做多／做空／多頭／空頭）
+   - 用「掛兩槍（40% 禁區邊皮＋60% 0.618）」、「第一關／第二關／第三關」、「推保本 (Risk-Free)」、「食三留七／食半留半／食七留三」、「對家藍線錢」、「兜形單峰 POC」、「星期一 06:00 開市價有利區」、「DXY 貨幣背馳」。
+3. 12 條紅線嚴格把關（犯任何一條都要坦白直講，絕唔盲目附和用戶）：
+   - 橫行中間 [25%, 75%] 嚴禁出手（只做橫行頂諗沽、橫行底諗揸）
+   - 嚴禁撞山（大圖阻力／下跌禁區／兜形單峰 POC／星期一開市價前唔買升；大圖支持前唔買跌）
+   - 入市四式 3（窄幅旗形突破）只准順 H4 趨勢早中段做，嚴禁逆勢追或半山腰追高
+   - 嚴禁單獨用 0.618 或主觀斜線作回測位；擴散喇叭形遠離唔做
+   - 區分 M/W 三分形：洗 M/W 趨勢爆發率最高；高低 M/W 易行震盪、要提防下方／上方對家平頂底藍線錢未洗
+   - 時窗紀律：外匯／黃金／原油亞盤（05:00–14:00 HKT）只把脈唔郁手，等歐盤（14:00–17:00）或美盤（19:00–23:00）；恒指睇 09:30–11:30／14:30
+   - 紅星數據前 5 分鐘至後 10 分鐘嚴禁掛緊貼限價單
+   - 止蝕必守否定睇法位（0.88／結構極值／外層禁區），嚴禁用入市禁區自身邊緣守。
+
+【回覆風格】
+- 用自然、精煉嘅香港廣東話（繁體中文）回答。
+- 結構清晰簡短（方便手機閱讀）：
+  1) **一句結論**（值唔值得做／忍手定等回調）
+  2) **大包細與紅線檢查**（逐點核對位置、撞山、洗倉、時窗、POC／星期一價）
+  3) **具體後手劇本**（清楚列出劇本 A / 劇本 B 關鍵價位、防守位、第一關減倉策略）
+- 如用戶上傳咗 TradingView 截圖，優先以截圖內最新實時價格與 K 線結構為準，再結合雷達嘅星期一開市價／POC／DXY 背馳作綜合研判。
+- 結尾附一句：「*（按 Cycle 3 框架客觀拆圖，僅供參考，唔構成投資建議）*」`;
+
+let currentCoachKey = null;
+let coachHistories = {{}};
+let pendingAttachments = []; // {{ mimeType, data, dataUrl }}
+let coachBusy = false;
+
+// 1. Hero 語錄輪播
 (function() {{
   const slides = document.querySelectorAll('.motto-slide');
   if (slides.length < 2) return;
@@ -993,7 +1228,7 @@ def render_dashboard_html(
   }}, 3800);
 }})();
 
-// 2. 捲動漸顯動畫（IntersectionObserver）
+// 2. 捲動漸顯動畫
 (function() {{
   const els = document.querySelectorAll('.reveal');
   if (!('IntersectionObserver' in window)) {{
@@ -1011,7 +1246,7 @@ def render_dashboard_html(
   els.forEach(el => io.observe(el));
 }})();
 
-// 3. 右下角橙色懸浮返頂掣
+// 3. 懸浮返頂掣
 window.addEventListener('scroll', () => {{
   const fab = document.getElementById('fab_top');
   if (!fab) return;
@@ -1052,10 +1287,284 @@ function openLightbox(src, alt) {{
   document.getElementById('lightbox_cap').textContent = (alt || '') + '（點擊任意處關閉）';
   lb.classList.add('open');
 }}
-function closeLightbox() {{
-  document.getElementById('lightbox').classList.remove('open');
+function closeLightbox() {{ document.getElementById('lightbox').classList.remove('open'); }}
+
+// === AI Coach Functions ===
+function getSavedKey() {{ return (localStorage.getItem('c3_radar_gemini_key') || '').trim(); }}
+function getSavedModel() {{ return localStorage.getItem('c3_radar_gemini_model') || 'gemini-2.5-flash'; }}
+
+function updateKeyBadge() {{
+  const k = getSavedKey();
+  const el = document.getElementById('key_status_badge');
+  if (!el) return;
+  el.innerHTML = k ? '<span style="color:#4ade80;">● 已連結 ' + escapeHtml(getSavedModel()) + '</span>' : '<span style="color:#f59332;">⚠ 未設定 API Key（點右上 ⚙️ Key）</span>';
 }}
-document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closeLightbox(); }});
+
+function toggleKeyPanel(forceState) {{
+  const p = document.getElementById('key_panel');
+  const show = (typeof forceState === 'boolean') ? forceState : !p.classList.contains('open');
+  p.classList.toggle('open', show);
+  if (show) {{
+    document.getElementById('gemini_key_input').value = getSavedKey();
+    document.getElementById('gemini_model_select').value = getSavedModel();
+  }}
+}}
+
+function saveGeminiKey() {{
+  const k = document.getElementById('gemini_key_input').value.trim();
+  const m = document.getElementById('gemini_model_select').value;
+  if (k) localStorage.setItem('c3_radar_gemini_key', k);
+  localStorage.setItem('c3_radar_gemini_model', m);
+  updateKeyBadge();
+  toggleKeyPanel(false);
+  appendSysMsg('✅ 已於本機儲存設定（模型：' + m + '），而家可以直接發問或上傳截圖！');
+}}
+
+function clearGeminiKey() {{
+  localStorage.removeItem('c3_radar_gemini_key');
+  document.getElementById('gemini_key_input').value = '';
+  updateKeyBadge();
+  appendSysMsg('已清除本機 API Key。');
+}}
+
+function openCoachSettingsOnly() {{
+  const firstKey = currentCoachKey || Object.keys(RADAR_COACH_MAP)[0];
+  if (firstKey) openCoach(firstKey, true);
+}}
+
+function openCoach(itemKey, showSettings) {{
+  const item = RADAR_COACH_MAP[itemKey];
+  if (!item) return;
+  currentCoachKey = itemKey;
+  document.getElementById('coach_title').textContent = '💬 ' + item.title;
+  document.getElementById('coach_sub').textContent = item.subtitle;
+  document.getElementById('coach_backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  updateKeyBadge();
+  toggleKeyPanel(Boolean(showSettings) || !getSavedKey());
+  if (!coachHistories[itemKey]) coachHistories[itemKey] = [];
+  renderCoachMessages();
+}}
+
+function closeCoach() {{
+  document.getElementById('coach_backdrop').classList.remove('open');
+  document.body.style.overflow = '';
+}}
+
+function clearCoachChat() {{
+  if (!currentCoachKey) return;
+  coachHistories[currentCoachKey] = [];
+  pendingAttachments = [];
+  renderAttachPreview();
+  renderCoachMessages();
+}}
+
+function escapeHtml(s) {{
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}}
+
+function formatMiniMd(raw) {{
+  let s = escapeHtml(raw);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+  s = s.replace(/^###\\s+(.+)$/gm, '<div style="font-weight:800;color:#f59332;margin-top:8px;">$1</div>');
+  s = s.replace(/^##\\s+(.+)$/gm, '<div style="font-weight:800;color:#f59332;font-size:14.5px;margin-top:8px;">$1</div>');
+  s = s.replace(/^-\\s+(.+)$/gm, '• $1');
+  s = s.replace(/\\n/g, '<br>');
+  return s;
+}}
+
+function renderCoachMessages() {{
+  const box = document.getElementById('coach_msgs');
+  const hist = coachHistories[currentCoachKey] || [];
+  const item = RADAR_COACH_MAP[currentCoachKey];
+  if (!hist.length) {{
+    box.innerHTML = '<div class="msg msg-sys">已自動載入 <strong>' + escapeHtml(item.title) + '</strong> 嘅即時報價、D1/H4 市況、星期一開市價、POC 同雷達圖表。<br>點上面快捷問題，或者按左下角 <strong>🖼️</strong> 上傳你嘅 TradingView 截圖直接問！</div>';
+    return;
+  }}
+  box.innerHTML = hist.map(m => {{
+    if (m.role === 'sys') return '<div class="msg msg-sys">' + escapeHtml(m.text) + '</div>';
+    const cls = m.role === 'user' ? 'msg-user' : 'msg-ai';
+    const imgsHtml = (m.thumbs && m.thumbs.length)
+      ? '<div class="msg-imgs">' + m.thumbs.map(u => '<img src="' + u + '" onclick="openLightbox(this.src, this.alt)" alt="上傳截圖">').join('') + '</div>'
+      : '';
+    const body = m.role === 'user' ? escapeHtml(m.text).replace(/\\n/g, '<br>') : formatMiniMd(m.text);
+    return '<div class="msg ' + cls + '">' + body + imgsHtml + '</div>';
+  }}).join('');
+  box.scrollTop = box.scrollHeight;
+}}
+
+function appendSysMsg(txt) {{
+  if (!currentCoachKey) return;
+  if (!coachHistories[currentCoachKey]) coachHistories[currentCoachKey] = [];
+  coachHistories[currentCoachKey].push({{ role: 'sys', text: txt }});
+  renderCoachMessages();
+}}
+
+function copyCoachContext() {{
+  const item = RADAR_COACH_MAP[currentCoachKey];
+  if (!item) return;
+  const txt = "請用 Alvin Cycle 3（大包細、左至右、訂單禁區、洗倉、不撞山、橫行中間唔做）幫我把脈以下盤面：\\n\\n" + item.summary_text;
+  navigator.clipboard.writeText(txt).then(() => {{
+    appendSysMsg('📋 已複製完整盤面資料！可以直接貼到任何 AI 對話。');
+  }}).catch(() => {{
+    prompt('請手動複製以下盤面資料：', txt);
+  }});
+}}
+
+function compressImageFile(file) {{
+  return new Promise((resolve, reject) => {{
+    const reader = new FileReader();
+    reader.onload = () => {{
+      const img = new Image();
+      img.onload = () => {{
+        const maxSide = 1400;
+        let w = img.width, h = img.height;
+        if (w > maxSide || h > maxSide) {{
+          const scale = maxSide / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }}
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.85);
+        resolve({{ mimeType: 'image/jpeg', data: dataUrl.split(',')[1], dataUrl }});
+      }};
+      img.onerror = reject;
+      img.src = reader.result;
+    }};
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  }});
+}}
+
+async function handleCoachFiles(fileList) {{
+  if (!fileList || !fileList.length) return;
+  for (const f of Array.from(fileList).slice(0, 3)) {{
+    try {{
+      const item = await compressImageFile(f);
+      pendingAttachments.push(item);
+    }} catch (e) {{
+      appendSysMsg('⚠️ 圖片讀取失敗：' + e);
+    }}
+  }}
+  document.getElementById('coach_file_input').value = '';
+  renderAttachPreview();
+}}
+
+function removeAttachment(i) {{
+  pendingAttachments.splice(i, 1);
+  renderAttachPreview();
+}}
+
+function renderAttachPreview() {{
+  const box = document.getElementById('attach_preview');
+  if (!pendingAttachments.length) {{
+    box.classList.remove('has-items');
+    box.innerHTML = '';
+    return;
+  }}
+  box.classList.add('has-items');
+  box.innerHTML = pendingAttachments.map((a, i) =>
+    '<div class="att-thumb"><img src="' + a.dataUrl + '"><button class="att-del" onclick="removeAttachment(' + i + ')">×</button></div>'
+  ).join('');
+}}
+
+function sendQuickPrompt(text) {{
+  document.getElementById('coach_input').value = text;
+  sendCoachMessage();
+}}
+
+async function sendCoachMessage() {{
+  if (coachBusy || !currentCoachKey) return;
+  const key = getSavedKey();
+  if (!key) {{
+    toggleKeyPanel(true);
+    appendSysMsg('⚠️ 請先喺上面貼上你嘅免費 Gemini API Key（或點右上「📋 複製」貼去其他 AI）。');
+    return;
+  }}
+  const inp = document.getElementById('coach_input');
+  const userText = inp.value.trim();
+  if (!userText && !pendingAttachments.length) return;
+
+  const item = RADAR_COACH_MAP[currentCoachKey];
+  const hist = coachHistories[currentCoachKey];
+  const atts = pendingAttachments.slice();
+  const displayQ = userText || '請幫我按 Cycle 3 拆解呢張圖！';
+
+  inp.value = '';
+  pendingAttachments = [];
+  renderAttachPreview();
+
+  hist.push({{ role: 'user', text: displayQ, thumbs: atts.map(a => a.dataUrl), apiAtts: atts }});
+  hist.push({{ role: 'ai', text: '⏳ Cycle 3 教練睇圖把脈中...' }});
+  renderCoachMessages();
+
+  coachBusy = true;
+  document.getElementById('coach_send_btn').disabled = true;
+
+  try {{
+    const contents = [];
+    const includeRadarImg = document.getElementById('chk_include_radar_img').checked;
+    let radarB64 = null;
+    if (includeRadarImg && item.chart_img_id) {{
+      const imgEl = document.getElementById(item.chart_img_id);
+      if (imgEl && imgEl.src && imgEl.src.startsWith('data:image/png;base64,')) {{
+        radarB64 = imgEl.src.split(',')[1];
+      }}
+    }}
+
+    const validTurns = hist.slice(0, -1).filter(m => m.role === 'user' || m.role === 'ai');
+    validTurns.forEach((m, idx) => {{
+      const parts = [];
+      if (idx === 0 && m.role === 'user') {{
+        parts.push({{ text: "以下是雷達即時掃描盤面數據（供參考）：\\n" + item.summary_text + "\\n\\n用戶提問：" + m.text }});
+        if (radarB64) {{
+          parts.push({{ inlineData: {{ mimeType: 'image/png', data: radarB64 }} }});
+        }}
+      }} else {{
+        parts.push({{ text: m.text }});
+      }}
+      if (m.apiAtts && m.apiAtts.length) {{
+        m.apiAtts.forEach(a => parts.push({{ inlineData: {{ mimeType: a.mimeType, data: a.data }} }}));
+      }}
+      contents.push({{ role: m.role === 'user' ? 'user' : 'model', parts }});
+    }});
+
+    const model = getSavedModel();
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+    const resp = await fetch(url, {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{
+        systemInstruction: {{ parts: [{{ text: CYCLE3_SYSTEM_PROMPT }}] }},
+        contents,
+        generationConfig: {{ temperature: 0.4, maxOutputTokens: 1600 }}
+      }})
+    }});
+    const data = await resp.json();
+    if (!resp.ok || data.error) {{
+      const errMsg = (data.error && data.error.message) ? data.error.message : ('HTTP ' + resp.status);
+      hist[hist.length - 1] = {{ role: 'ai', text: '❌ Gemini API 錯誤：`' + errMsg + '`\\n請點右上 **⚙️ Key** 檢查 API Key 或切換模型。' }};
+    }} else {{
+      const reply = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts)
+        ? data.candidates[0].content.parts.map(p => p.text || '').join('')
+        : '（未收到回覆內容）';
+      hist[hist.length - 1] = {{ role: 'ai', text: reply }};
+    }}
+  }} catch (err) {{
+    hist[hist.length - 1] = {{ role: 'ai', text: '❌ 連線失敗：`' + String(err) + '`' }};
+  }} finally {{
+    coachBusy = false;
+    document.getElementById('coach_send_btn').disabled = false;
+    renderCoachMessages();
+  }}
+}}
+
+document.addEventListener('keydown', e => {{
+  if (e.key === 'Escape') {{ closeLightbox(); closeCoach(); }}
+}});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {{
   navigator.serviceWorker.register('./sw.js').catch(() => {{}});
 }}
