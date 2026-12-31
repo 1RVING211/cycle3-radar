@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate PWA manifest, pass-through service worker, and dark-theme icons for mobile app install."""
+"""Generate PWA manifest, pass-through service worker, and aimenzone-styled dark+orange icons."""
 
 from __future__ import annotations
 
@@ -11,36 +11,42 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.patches as patches
 import matplotlib.pyplot as plt
+import numpy as np
 
 
 def _make_icon(out_png: Path, px: int) -> None:
     dpi = 100
-    fig = plt.figure(figsize=(px / dpi, px / dpi), dpi=dpi, facecolor="#0b1120")
-    ax = fig.add_axes([0, 0, 1, 1], facecolor="#0b1120")
+    fig = plt.figure(figsize=(px / dpi, px / dpi), dpi=dpi, facecolor="#14100e")
+    ax = fig.add_axes([0, 0, 1, 1], facecolor="#14100e")
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
 
-    # Outer radar rings
-    for r, alpha in ((42, 0.30), (30, 0.45), (18, 0.65)):
-        ax.add_patch(patches.Circle((50, 50), r, fill=False, edgecolor="#38bdf8", linewidth=2.2, alpha=alpha))
+    # Subtle tilted geometric square frame (aimenzone motif)
+    sq = patches.Rectangle((19, 19), 62, 62, fill=False, edgecolor="#ffffff", linewidth=max(2.0, px * 0.015), alpha=0.25)
+    t_rot = matplotlib.transforms.Affine2D().rotate_deg_around(50, 50, -11) + ax.transData
+    sq.set_transform(t_rot)
+    ax.add_patch(sq)
 
-    # Crosshair
-    ax.plot([12, 88], [50, 50], color="#1e3a5f", linewidth=1.6)
-    ax.plot([50, 50], [12, 88], color="#1e3a5f", linewidth=1.6)
+    # White brush-stroke ring
+    theta = np.linspace(0.25, 2 * np.pi - 0.15, 260)
+    r_outer = 39 + 0.8 * np.sin(5 * theta)
+    ax.plot(50 + r_outer * np.cos(theta), 50 + r_outer * np.sin(theta), color="#ffffff", linewidth=max(3.5, px * 0.032), solid_capstyle="round", alpha=0.92)
+    r_inner = 35.5 + 0.6 * np.cos(7 * theta)
+    ax.plot(50 + r_inner * np.cos(theta + 0.5), 50 + r_inner * np.sin(theta + 0.5), color="#ffffff", linewidth=max(1.2, px * 0.011), alpha=0.40)
 
-    # Radar sweep wedge
-    ax.add_patch(patches.Wedge((50, 50), 42, 25, 78, facecolor="#38bdf8", alpha=0.22, edgecolor="none"))
-    ax.plot([50, 74], [50, 84], color="#38bdf8", linewidth=2.8)
+    # Geometric twin chevrons (white) + signature orange central diamond
+    lw = max(3.0, px * 0.028)
+    ax.plot([28, 41], [66, 34], color="#ffffff", linewidth=lw, solid_capstyle="round")
+    ax.plot([41, 28], [66, 34], color="#ffffff", linewidth=lw, solid_capstyle="round")
+    ax.plot([59, 72], [66, 34], color="#ffffff", linewidth=lw, solid_capstyle="round")
+    ax.plot([72, 59], [66, 34], color="#ffffff", linewidth=lw, solid_capstyle="round")
+    ax.plot([36, 50, 64], [66, 38, 66], color="#ffffff", linewidth=lw * 0.82, solid_capstyle="round", solid_joinstyle="round", alpha=0.92)
 
-    # Center "C3" badge
-    ax.add_patch(patches.Circle((50, 50), 15, facecolor="#0f172a", edgecolor="#38bdf8", linewidth=2.4))
-    ax.text(50, 49.5, "C3", color="#f8fafc", fontsize=max(14, int(px * 0.14)), fontweight="bold", ha="center", va="center")
+    diamond = patches.Polygon([[50, 65], [60, 50], [50, 35], [40, 50]], closed=True, facecolor="#f59332", edgecolor="none", zorder=6)
+    ax.add_patch(diamond)
 
-    # Signal blip dot
-    ax.add_patch(patches.Circle((69, 69), 4.5, facecolor="#22c55e", edgecolor="#bbf7d0", linewidth=1.5))
-
-    fig.savefig(out_png, dpi=dpi, facecolor="#0b1120")
+    fig.savefig(out_png, dpi=dpi, facecolor="#14100e")
     plt.close(fig)
 
 
@@ -56,8 +62,8 @@ def build_pwa_assets(site_dir: Path) -> None:
         "start_url": "./",
         "scope": "./",
         "display": "standalone",
-        "background_color": "#0b1120",
-        "theme_color": "#0b1120",
+        "background_color": "#1a1311",
+        "theme_color": "#0a0a0a",
         "icons": [
             {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
             {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
@@ -76,4 +82,4 @@ def build_pwa_assets(site_dir: Path) -> None:
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("_site")
     build_pwa_assets(target)
-    print(f"[PWA] Built manifest, sw.js, and icons in {target}")
+    print(f"[PWA] Built aimenzone-styled manifest, sw.js, and icons in {target}")

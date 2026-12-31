@@ -125,8 +125,8 @@ def render_signal_chart(
     n = len(sub)
     dig = ctx.digits
 
-    fig, ax = plt.subplots(figsize=(13.2, 6.2), facecolor="#0b1120")
-    ax.set_facecolor("#0b1120")
+    fig, ax = plt.subplots(figsize=(13.2, 6.2), facecolor="#140f0d")
+    ax.set_facecolor("#140f0d")
     o, h, l, c = _draw_candles(ax, sub)
 
     def _x(ts: Optional[pd.Timestamp]) -> int:
@@ -307,21 +307,21 @@ def render_signal_chart(
         story_txt,
         transform=ax.transAxes,
         fontsize=8.6,
-        color="#f1f5f9",
+        color="#f5f2f0",
         va="top",
         ha="left",
         zorder=10,
-        bbox=dict(boxstyle="round,pad=0.45", facecolor="#111827", edgecolor="#38bdf8", alpha=0.88),
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#1c1512", edgecolor="#f59332", alpha=0.92),
     )
 
     step = max(1, n // 9)
     tpos = list(range(0, n, step))
     ax.set_xticks(tpos)
-    ax.set_xticklabels([sub.index[p].strftime("%m-%d %H:%M") for p in tpos], rotation=18, fontsize=8.2, color="#cbd5e1")
-    ax.tick_params(axis="y", colors="#cbd5e1", labelsize=8.5)
+    ax.set_xticklabels([sub.index[p].strftime("%m-%d %H:%M") for p in tpos], rotation=18, fontsize=8.2, color="#d5ccc7")
+    ax.tick_params(axis="y", colors="#d5ccc7", labelsize=8.5)
     for sp in ax.spines.values():
-        sp.set_color("#334155")
-    ax.grid(True, color="#1e293b", linestyle="-", linewidth=0.7)
+        sp.set_color("#3a2c26")
+    ax.grid(True, color="#261d19", linestyle="-", linewidth=0.7)
     ax.set_xlim(-1, n + 18)  # 右側預留寬裕空間放彩色價格標籤
     ax.margins(y=0.15)  # 上下預留空間避免標註方框貼邊
 
@@ -330,14 +330,14 @@ def render_signal_chart(
         f"{lvl_zh}｜{ctx.display_name} [{sig.timeframe}] {d_zh} — {sig.bar_time.strftime('%Y-%m-%d %H:%M HKT')}",
         fontsize=11.5,
         fontweight="bold",
-        color="#f8fafc",
+        color="#ffffff",
         pad=10,
     )
 
     fig.tight_layout()
     safe_uid = sig.signal_uid.replace("/", "_").replace(":", "")
     out_png = out_dir / f"{safe_uid}.png"
-    fig.savefig(out_png, dpi=130, facecolor="#0b1120")
+    fig.savefig(out_png, dpi=130, facecolor="#140f0d")
     plt.close(fig)
     return out_png
 
@@ -356,8 +356,8 @@ def render_context_chart(
     n = len(sub)
     dig = ctx.digits
 
-    fig, ax = plt.subplots(figsize=(12.4, 5.2), facecolor="#0b1120")
-    ax.set_facecolor("#0b1120")
+    fig, ax = plt.subplots(figsize=(12.4, 5.2), facecolor="#140f0d")
+    ax.set_facecolor("#140f0d")
     o, h, l, c = _draw_candles(ax, sub)
 
     x_right = n + 1.0
@@ -419,32 +419,32 @@ def render_context_chart(
         info,
         transform=ax.transAxes,
         fontsize=8.4,
-        color="#e2e8f0",
+        color="#f5f2f0",
         va="top",
         ha="left",
         zorder=10,
-        bbox=dict(boxstyle="round,pad=0.4", facecolor="#111827", edgecolor="#475569", alpha=0.88),
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="#1c1512", edgecolor="#f59332", alpha=0.90),
     )
 
     step = max(1, n // 9)
     tpos = list(range(0, n, step))
     ax.set_xticks(tpos)
-    ax.set_xticklabels([sub.index[p].strftime("%m-%d %H:%M") for p in tpos], rotation=18, fontsize=8.0, color="#cbd5e1")
-    ax.tick_params(axis="y", colors="#cbd5e1", labelsize=8.5)
+    ax.set_xticklabels([sub.index[p].strftime("%m-%d %H:%M") for p in tpos], rotation=18, fontsize=8.0, color="#d5ccc7")
+    ax.tick_params(axis="y", colors="#d5ccc7", labelsize=8.5)
     for sp in ax.spines.values():
-        sp.set_color("#334155")
-    ax.grid(True, color="#1e293b", linestyle="-", linewidth=0.7)
+        sp.set_color("#3a2c26")
+    ax.grid(True, color="#261d19", linestyle="-", linewidth=0.7)
     ax.set_xlim(-1, n + 17)
     ax.set_title(
         f"現時 H1 市況結構圖｜{ctx.display_name}（最新報價：{fmt_px(ctx.last_price, dig)}｜點差：{fmt_px(ctx.live_spread, dig)}）",
         fontsize=11.0,
         fontweight="bold",
-        color="#f8fafc",
+        color="#ffffff",
         pad=8,
     )
 
     fig.tight_layout()
     out_png = out_dir / f"CTX_{ctx.symbol}_H1.png"
-    fig.savefig(out_png, dpi=125, facecolor="#0b1120")
+    fig.savefig(out_png, dpi=125, facecolor="#140f0d")
     plt.close(fig)
     return out_png
