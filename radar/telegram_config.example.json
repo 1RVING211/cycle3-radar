@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "bot_token": "PASTE_YOUR_TELEGRAM_BOT_TOKEN_HERE",
+  "chat_id": "PASTE_YOUR_TELEGRAM_CHAT_ID_HERE",
+  "notify_level1_pre_alerts": false,
+  "notify_level2_actionable": true,
+  "send_chart_photo": true,
+  "min_score_to_push": 6.5
+}

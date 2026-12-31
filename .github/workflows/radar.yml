@@ -1,0 +1,104 @@
+name: Cycle 3 Cloud Radar (Mobile + Telegram)
+
+on:
+  schedule:
+    # Mon-Fri 09:02 - 23:47 HKT (UTC 01:02 - 15:47), 2 mins after every M15/H1 bar close
+    # Covers HK 晨光第一槍 + 歐盤 + 美盤重疊; pauses automatically on weekends & overnight
+    - cron: '2,17,32,47 1-15 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      send_summary:
+        description: 'Send a Telegram status summary even if no new signal triggers'
+        required: false
+        default: true
+        type: boolean
+      notify_level1:
+        description: 'Also push Level 1 把脈預警 charts to Telegram'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "cycle3-radar-pages"
+  cancel-in-progress: false
+
+jobs:
+  scan-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout radar code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements_radar.txt'
+
+      - name: Install Traditional Chinese CJK fonts for matplotlib charts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          fc-cache -f
+
+      - name: Install radar Python dependencies
+        run: pip install -q -r requirements_radar.txt
+
+      - name: Restore market data cache & Telegram dedup state
+        uses: actions/cache/restore@v4
+        id: radar-cache
+        with:
+          path: |
+            radar/cache
+            radar/output/forward_journal.csv
+          key: radar-state-${{ github.run_id }}
+          restore-keys: |
+            radar-state-
+
+      - name: Run Cycle 3 Dual-TF Radar Scan + Telegram Push
+        env:
+          RADAR_TG_TOKEN: ${{ secrets.RADAR_TG_TOKEN }}
+          RADAR_TG_CHAT_ID: ${{ secrets.RADAR_TG_CHAT_ID }}
+          RADAR_TG_NOTIFY_L1: ${{ inputs.notify_level1 == false && 'false' || 'true' }}
+          RADAR_TG_MIN_SCORE: ${{ vars.RADAR_TG_MIN_SCORE || '6.5' }}
+          RADAR_DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.send_summary }}" = "true" ]; then
+            EXTRA_FLAGS="--send-summary"
+          fi
+          python radar/run_radar.py --once --cloud --no-beep $EXTRA_FLAGS
+
+      - name: Save updated cache & Telegram dedup state
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            radar/cache
+            radar/output/forward_journal.csv
+          key: radar-state-${{ github.run_id }}
+
+      - name: Prepare GitHub Pages site artifact
+        run: |
+          mkdir -p _site
+          cp radar/output/radar_dashboard.html _site/index.html
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy mobile dashboard to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,26 @@
+# Strict allowlist: ignore EVERYTHING in this folder (videos, PDFs, course notes,
+# screenshots, transcripts, venv, cached CSVs, local Telegram secrets, etc.)
+*
+
+# Allow ONLY the clean radar + minimal analysis engine source files for cloud deployment
+!.gitignore
+!requirements_radar.txt
+
+# Minimal shared engine modules imported by radar/
+!data_loader.py
+!route_a_loader.py
+!structure.py
+!strategy.py
+!route_a_engine.py
+!route_b_engine.py
+
+# Radar package (excluding cache/, output/, __pycache__/, and private telegram_config.json)
+!radar/
+!radar/*.py
+!radar/telegram_config.example.json
+!radar/CLOUD_DEPLOY_GUIDE.md
+
+# GitHub Actions cloud workflow
+!.github/
+!.github/workflows/
+!.github/workflows/radar.yml
