@@ -97,10 +97,12 @@ def sync_symbol_tf(
     existing = _load_cached_csv(cache_csv)
 
     now_utc = datetime.now(timezone.utc)
-    if offline and len(existing) > 0:
-        last_utc = existing.index.max().tz_convert("UTC").to_pydatetime()
-        lag_m = max(0.0, (now_utc - last_utc).total_seconds() / 60.0)
-        return existing, lag_m
+    if offline:
+        if len(existing) > 0:
+            last_utc = existing.index.max().tz_convert("UTC").to_pydatetime()
+            lag_m = max(0.0, (now_utc - last_utc).total_seconds() / 60.0)
+            return existing, lag_m
+        return pd.DataFrame(), float("nan")
 
     interval, unit = (1, dp.TimeUnit.HOUR) if tf_u == "H1" else (15, dp.TimeUnit.MINUTE)
     boot_days = H1_BOOTSTRAP_DAYS if tf_u == "H1" else M15_BOOTSTRAP_DAYS
@@ -112,8 +114,16 @@ def sync_symbol_tf(
     else:
         start_utc = now_utc - timedelta(days=boot_days)
 
-    # Fetch BID and ASK
-    bid_new = _fetch_dp_candles_retry(spec.dp_code, interval, unit, dp.OfferSide.BID, start_utc, now_utc)
+    # Fetch BID and ASK (gracefully fall back to cache if Dukascopy transiently fails on 1 symbol)
+    try:
+        bid_new = _fetch_dp_candles_retry(spec.dp_code, interval, unit, dp.OfferSide.BID, start_utc, now_utc)
+    except Exception as e:
+        print(f"      [Warn] {spec.symbol} {tf_u} BID sync skipped ({e}); using cache.")
+        if len(existing) > 0:
+            last_utc = existing.index.max().tz_convert("UTC").to_pydatetime()
+            return existing, max(0.0, (now_utc - last_utc).total_seconds() / 60.0)
+        return pd.DataFrame(), float("nan")
+
     if len(bid_new) == 0 and len(existing) > 0:
         last_utc = existing.index.max().tz_convert("UTC").to_pydatetime()
         return existing, max(0.0, (now_utc - last_utc).total_seconds() / 60.0)
@@ -121,7 +131,10 @@ def sync_symbol_tf(
     if len(bid_new) == 0:
         return pd.DataFrame(), float("nan")
 
-    ask_new = _fetch_dp_candles_retry(spec.dp_code, interval, unit, dp.OfferSide.ASK, start_utc, now_utc)
+    try:
+        ask_new = _fetch_dp_candles_retry(spec.dp_code, interval, unit, dp.OfferSide.ASK, start_utc, now_utc)
+    except Exception:
+        ask_new = pd.DataFrame()
     if len(ask_new) > 0:
         ask_ren = ask_new[["open", "high", "low", "close"]].rename(
             columns={"open": "ask_open", "high": "ask_high", "low": "ask_low", "close": "ask_close"}
@@ -139,7 +152,7 @@ def sync_symbol_tf(
             merged[f"ask_{col}"] = merged[col] + spec.spread_floor
         merged["spread"] = spec.spread_floor
 
-    cleaned_new = clean_ohlcv_df(merged, is_h1=(tf_u == "H1"))
+    cleaned_new = clean_ohlcv_df(merged, is_h1=(tf_u == "H1"), keep_weekends=spec.keep_weekends)
 
     if len(existing) > 0:
         combined = pd.concat([existing, cleaned_new])

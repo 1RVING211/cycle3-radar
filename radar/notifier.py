@@ -109,6 +109,8 @@ def format_telegram_caption(
     c_zh = {"GREEN": "健康", "YELLOW": "偏高", "RED": "過高紅燈"}.get(sig.cost_status, "")
     tier_zh = TIER_LABEL_ZH.get(sig.tier, sig.tier)
     link_line = f'\n\n📱 <a href="{dashboard_url}">打開手機雷達戰情室</a>' if dashboard_url else ""
+    peer_line = f"\n{sig.cluster_peer_note}" if sig.cluster_peer_note else ""
+    crown = "👑 " if (sig.cluster_rank == 1 and sig.cluster_peer_note) else ""
     if sig.alert_level == "LEVEL_2_ACTIONABLE":
         en_line = (
             f"第一槍掛盤（40% 禁區邊皮）：<code>{fmt_px(sig.entry1_price, dig)}</code>\n"
@@ -118,18 +120,18 @@ def format_telegram_caption(
         )
         news_tag = f"\n⚠️ <b>{news_guard.get('headline')}</b>" if news_guard.get("level") != "CLEAR" else ""
         return (
-            f"🚨 <b>[Cycle 3 可執行靚位] {ctx.display_name} [{sig.timeframe}] {d_str}</b>\n"
+            f"🚨 {crown}<b>[Cycle 3 可執行靚位] {ctx.display_name} [{sig.timeframe}] {d_str}</b>\n"
             f"戰術：<b>{sig.engine_zh}</b>｜評級 <b>{tier_zh}</b>（{sig.score:.1f}/12 分）\n"
-            f"大包細：D1={ctx.d1_bias:+d}｜H4={ctx.h4_state_label}｜DXY 貨幣背馳={ctx.dxy_smt_note}\n"
+            f"大包細：D1={ctx.d1_bias:+d}｜H4={ctx.h4_state_label}｜背馳={ctx.dxy_smt_note}\n"
             f"{en_line}\n"
             f"止蝕位：<code>{fmt_px(sig.sl_price, dig)}</code>｜點差成本：<code>{sig.cost_in_r:.3f}R</code>（{c_zh}）\n"
             f"第一／二／三關：<code>{fmt_px(sig.tp1_price, dig)}</code> / <code>{fmt_px(sig.tp2_price, dig)}</code> / <code>{fmt_px(sig.tp3_price, dig)}</code>\n"
-            f"建議注碼：{sig.risk_suggestion}{news_tag}{link_line}"
+            f"建議注碼：{sig.risk_suggestion}{peer_line}{news_tag}{link_line}"
         )
     return (
-        f"👀 <b>[Cycle 3 把脈起手預警] {ctx.display_name} [{sig.timeframe}] {d_str}</b>\n"
+        f"👀 {crown}<b>[Cycle 3 把脈起手預警] {ctx.display_name} [{sig.timeframe}] {d_str}</b>\n"
         f"{sig.engine_zh}｜{sig.ref_label_zh} @ <code>{fmt_px(sig.ref_level, dig)}</code>\n"
-        f"{sig.summary}{link_line}"
+        f"{sig.summary}{peer_line}{link_line}"
     )
 
 
@@ -157,6 +159,9 @@ def dispatch_alerts(
             continue
         notified.add(s.signal_uid)
         stats["new_l2"] += 1
+        # 同組只推播「👑 同組首選 (cluster_rank == 1)」，避免關聯品種同時洗版
+        if s.cluster_rank > 1:
+            continue
         if beep:
             play_windows_beep("L2")
         if tg_on and bool(tg_cfg.get("notify_level2_actionable", True)) and s.score >= min_sc:
@@ -172,6 +177,8 @@ def dispatch_alerts(
             continue
         notified.add(s.signal_uid)
         stats["new_l1"] += 1
+        if s.cluster_rank > 1:
+            continue
         if tg_on and bool(tg_cfg.get("notify_level1_pre_alerts", False)):
             cap = format_telegram_caption(s, ctx_by_sym[s.symbol], news_guard, dashboard_url=dash_url)
             if send_photo and s.chart_path and Path(s.chart_path).exists():

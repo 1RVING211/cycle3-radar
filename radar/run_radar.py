@@ -31,6 +31,7 @@ if str(ROOT_DIR) not in sys.path:
 from radar.analyzer import analyze_watchlist
 from radar.chart_card import render_context_chart, render_signal_chart
 from radar.config import (
+    CRYPTO_SYMBOLS,
     DASHBOARD_HTML,
     HKT_TZ,
     SESSION_WINDOWS_HKT,
@@ -162,6 +163,7 @@ def main() -> None:
     parser.add_argument("--ignore-session-gate", action="store_true", help="In --watch mode, scan even outside HKT active hours.")
     parser.add_argument("--tf", type=str, default="H1,M15", help="Comma-separated timeframes to scan (default: H1,M15).")
     parser.add_argument("--symbols", type=str, default=",".join(TRADEABLE_SYMBOLS), help="Comma-separated symbols.")
+    parser.add_argument("--crypto-only", action="store_true", help="Scan 24/7 crypto symbols only (BTCUSD,ETHUSD), ideal for weekends.")
     parser.add_argument("--open", action="store_true", help="Open radar_dashboard.html in default browser after first scan.")
     parser.add_argument("--offline", action="store_true", help="Use local cached data only without network calls.")
     parser.add_argument("--cloud", action="store_true", help="Cloud auto-run mode (GitHub Actions + GitHub Pages mobile dashboard).")
@@ -182,7 +184,10 @@ def main() -> None:
         print(f"[Telegram Test] ok={ok} | response={desc}")
         return
 
-    symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip().upper() in WATCHLIST]
+    if args.crypto_only:
+        symbols = list(CRYPTO_SYMBOLS)
+    else:
+        symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip().upper() in WATCHLIST]
     tfs = tuple(t.strip().upper() for t in args.tf.split(",") if t.strip().upper() in ("H1", "M15")) or ("H1", "M15")
 
     if not args.watch:

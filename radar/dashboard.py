@@ -156,14 +156,14 @@ def _build_symbol_facts(c: SymbolContext, scan_time_hkt: str, news_headline: str
         "chart_img_id": f"img_ctx_{c.symbol}",
         "summary_text": (
             f"【雷達掃描時間】{scan_time_hkt}\n"
-            f"【品種】{c.display_name}（{c.asset_class}）\n"
+            f"【品種】{c.display_name}（{c.asset_class}｜所屬單倉鎖分組：{c.cluster_zh}）\n"
             f"【最新報價】{fmt_px(c.last_price, c.digits)}（實時點差：{fmt_px(c.live_spread, c.digits)}）\n"
             f"【D1 市場狀態】{_d1_text(c.d1_bias)}｜D1 前頂：{fmt_px(c.d1_ph, c.digits)}｜D1 前底：{fmt_px(c.d1_pl, c.digits)}｜撞山警示：{'、'.join(mtn_notes) if mtn_notes else '空間暢通'}\n"
             f"【H4 市況】{c.h4_state_label}｜H4 橫行區間：{h4_range_str}\n"
             f"【星期一 06:00 開市價】{fmt_px(c.mon_open, c.digits)}（{c.mon_zone_label}｜是否週二三：{'是' if c.is_tue_wed else '否'}）\n"
             f"【前日頂／前日底】前日頂 {fmt_px(c.pdh, c.digits)} ／ 前日底 {fmt_px(c.pdl, c.digits)}\n"
             f"【前日兜形單峰 POC】{poc_str}\n"
-            f"【DXY 貨幣背馳】{c.dxy_smt_note}\n"
+            f"【DXY／孖公仔強弱背馳】{c.dxy_smt_note}\n"
             f"【前方對家藍線錢】{'；'.join(blue_list) if blue_list else '暫無明顯近距平頂底'}\n"
             f"【H1 雷達狀態】{c.h1_status}｜【M15 雷達狀態】{c.m15_status}\n"
             f"【紅星新聞窗】{news_headline}"
@@ -199,6 +199,8 @@ def _build_signal_facts(s: RadarSignal, c: SymbolContext, scan_time_hkt: str, ne
     else:
         if np.isfinite(s.sl_price):
             sig_lines.append(f"【洗倉防守極值】{fmt_px(s.sl_price, c.digits)}")
+    if s.cluster_peer_note:
+        sig_lines.append(f"【相關性同組排序】第 {s.cluster_rank} 名｜{s.cluster_peer_note}")
     sig_lines.append(f"【雷達摘要】{s.summary}")
 
     return {
@@ -256,8 +258,8 @@ def render_dashboard_html(
 
         matrix_rows.append(
             f"""
-            <tr>
-              <td><strong>{html.escape(c.display_name)}</strong><br><span class="sub">{html.escape(c.asset_class)}</span></td>
+            <tr class="sym-row" data-grp="{html.escape(c.asset_group)}">
+              <td><strong>{html.escape(c.display_name)}</strong><br><span class="sub">{html.escape(c.cluster_zh)}</span></td>
               <td class="mono"><strong>{fmt_px(c.last_price, c.digits)}</strong><br><span class="sub">實時點差: {fmt_px(c.live_spread, c.digits)}</span></td>
               <td>{_d1_badge(c.d1_bias)}<br>{mtn_html}</td>
               <td>{_h4_badge(c)}<br><span class="sub">{html.escape(_watch_hint(c))}</span></td>
@@ -269,7 +271,7 @@ def render_dashboard_html(
               <td class="mono sub">H1: {lag_h1}<br>M15: {lag_m15}</td>
               <td class="act-cell">{btn_chart} {btn_ask}</td>
             </tr>
-            <tr id="ctx_{c.symbol}" class="ctx-drawer" style="display:none;">
+            <tr id="ctx_{c.symbol}" class="ctx-drawer" data-grp="{html.escape(c.asset_group)}" style="display:none;">
               <td colspan="11" style="padding:14px 16px; background:#140e0c;">{ctx_img}</td>
             </tr>
             """
@@ -297,12 +299,25 @@ def render_dashboard_html(
         en2_row = f"<tr><td>第二槍掛盤（60% 黃金比率 0.618）</td><td class='mono'><strong>{fmt_px(s.entry2_price, c.digits)}</strong></td></tr>" if s.entry2_price is not None else ""
         bm_row = f"<tr><td>前方對家的錢（藍線目標）</td><td class='mono' style='color:#60a5fa;font-weight:700'>{fmt_px(s.blue_money_target, c.digits)}</td></tr>" if s.blue_money_target is not None else ""
 
+        rank_badge = (
+            _badge("👑 同組首選", "b-crown")
+            if (s.cluster_rank == 1 and s.cluster_peer_note)
+            else (_badge("📎 同組參考（勿疊倉）", "b-peer") if s.cluster_rank > 1 else _badge(c.cluster_zh, "b-muted"))
+        )
+        peer_ribbon = (
+            f'<div class="peer-ribbon {"peer-best" if s.cluster_rank == 1 else "peer-sub"}">{html.escape(s.cluster_peer_note)}</div>'
+            if s.cluster_peer_note
+            else ""
+        )
+        card_peer_cls = " subcard-peer" if s.cluster_rank > 1 else ""
+
         l2_cards.append(
             f"""
-            <div class="subcard subcard-l2 reveal" data-tf="{s.timeframe}">
+            <div class="subcard subcard-l2{card_peer_cls} reveal" data-tf="{s.timeframe}" data-rank="{s.cluster_rank}">
               <div class="card-head">
                 <div>
                   <span class="sym-title">{html.escape(c.display_name)}</span>
+                  {rank_badge}
                   {_badge(f"週期 {s.timeframe}", "b-gray")}
                   {_badge(s.engine_zh, "b-orange")}
                   {_badge(d_txt, d_cls)}
@@ -314,6 +329,7 @@ def render_dashboard_html(
                   <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
                 </div>
               </div>
+              {peer_ribbon}
               <div class="orange-callout">{html.escape(s.summary)}</div>
               <div class="bkd-row">{bkd_items}</div>
               <div class="card-grid">
@@ -355,12 +371,24 @@ def render_dashboard_html(
         d_cls = "b-green" if s.direction == +1 else "b-red"
         d_txt = "傾向買升" if s.direction == +1 else "傾向買跌"
         chart_img = _embed_img_tag(s.chart_path, f"{c.display_name} [{s.timeframe}] {s.engine_zh}", img_id=f"img_sig_{_safe_dom_id(s.signal_uid)}")
+        rank_badge = (
+            _badge("👑 同組首選", "b-crown")
+            if (s.cluster_rank == 1 and s.cluster_peer_note)
+            else (_badge("📎 同組參考", "b-peer") if s.cluster_rank > 1 else _badge(c.cluster_zh, "b-muted"))
+        )
+        peer_ribbon = (
+            f'<div class="peer-ribbon {"peer-best" if s.cluster_rank == 1 else "peer-sub"}">{html.escape(s.cluster_peer_note)}</div>'
+            if s.cluster_peer_note
+            else ""
+        )
+        card_peer_cls = " subcard-peer" if s.cluster_rank > 1 else ""
         l1_cards.append(
             f"""
-            <div class="subcard subcard-l1 reveal">
+            <div class="subcard subcard-l1{card_peer_cls} reveal" data-rank="{s.cluster_rank}">
               <div class="card-head">
                 <div>
                   <span class="sym-title">{html.escape(c.display_name)}</span>
+                  {rank_badge}
                   {_badge(f"週期 {s.timeframe}", "b-gray")}
                   {_badge(s.engine_zh, "b-orange")}
                   {_badge(d_txt, d_cls)}
@@ -370,6 +398,7 @@ def render_dashboard_html(
                   <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
                 </div>
               </div>
+              {peer_ribbon}
               <div class="orange-callout orange-callout-sm">{html.escape(s.summary)}</div>
               {chart_img}
             </div>
@@ -645,6 +674,12 @@ def render_dashboard_html(
     .b-pink {{ background: rgba(233, 75, 138, 0.22); color: #f9a8d4; border: 1px solid rgba(233, 75, 138, 0.45); }}
     .b-gray {{ background: rgba(255, 255, 255, 0.09); color: #e7e1de; }}
     .b-muted {{ background: rgba(255, 255, 255, 0.05); color: var(--muted); }}
+    .b-crown {{ background: linear-gradient(135deg, #f59332, #eab308); color: #140f0d; font-weight: 900; }}
+    .b-peer {{ background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px dashed rgba(148, 163, 184, 0.45); }}
+    .subcard-peer {{ opacity: 0.84; border-left-style: dashed; }}
+    .peer-ribbon {{ font-size: 12px; font-weight: 700; padding: 7px 11px; border-radius: 10px; margin: 6px 0 8px; }}
+    .peer-best {{ background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.40); color: #bbf7d0; }}
+    .peer-sub {{ background: rgba(255, 255, 255, 0.05); border: 1px dashed rgba(255, 255, 255, 0.22); color: #cbd5e1; }}
     .muted {{ color: var(--muted); font-size: 12px; }}
 
     .mini-btn {{ background: #140f0d; color: #ffffff; border: 1px solid rgba(245, 147, 50, 0.65); padding: 5px 10px; border-radius: 999px; cursor: pointer; font-size: 11.5px; font-weight: 700; transition: all 0.2s ease; white-space: nowrap; }}
@@ -998,7 +1033,7 @@ def render_dashboard_html(
       <div class="hero-meta">
         <span><span class="live-dot"></span><strong>{now_hkt}</strong></span>
         <span>｜模式：{mode_label}</span>
-        <span>｜孖公仔單倉鎖：{{EURUSD, GBPUSD}} 最多 1 倉</span>
+        <span>｜同組單倉鎖：同板塊自動選出「👑 同組首選」、其餘留作「📎 同組參考」</span>
       </div>
     </div>
     <div class="hero-emblem">
@@ -1032,9 +1067,10 @@ def render_dashboard_html(
         </div>
       </div>
       <div class="filter-bar" style="margin:0;">
-        <button class="filter-btn active" onclick="filterTF('ALL', this)">全部 ({len(l2_signals)})</button>
-        <button class="filter-btn" onclick="filterTF('H1', this)">H1 長刀 ({sum(1 for x in l2_signals if x.timeframe=='H1')})</button>
-        <button class="filter-btn" onclick="filterTF('M15', this)">M15 日內 ({sum(1 for x in l2_signals if x.timeframe=='M15')})</button>
+        <button class="filter-btn active" onclick="filterL2('ALL', this)">全部 ({len(l2_signals)})</button>
+        <button class="filter-btn" onclick="filterL2('BEST', this)">只看各組首選 ({sum(1 for x in l2_signals if x.cluster_rank==1)})</button>
+        <button class="filter-btn" onclick="filterL2('H1', this)">H1 長刀 ({sum(1 for x in l2_signals if x.timeframe=='H1')})</button>
+        <button class="filter-btn" onclick="filterL2('M15', this)">M15 日內 ({sum(1 for x in l2_signals if x.timeframe=='M15')})</button>
       </div>
     </div>
     {l2_html}
@@ -1047,8 +1083,12 @@ def render_dashboard_html(
         <div class="sec-num">02</div>
         <div class="sec-titles">
           <h2>把脈起手預警</h2>
-          <p>已於圖表標出假突破洗倉針腳／窄幅旗面／對家藍線錢，可按「💬 問 Cycle 3 教練」即時把脈</p>
+          <p>已於圖表標出假突破洗倉針腳／窄幅旗面／對家藍線錢，同組多隻同步觸發時自動標出「👑 同組首選」與「📎 同組參考」</p>
         </div>
+      </div>
+      <div class="filter-bar" style="margin:0;">
+        <button class="filter-btn l1-fbtn active" onclick="filterL1('ALL', this)">全部 ({len(l1_signals)})</button>
+        <button class="filter-btn l1-fbtn" onclick="filterL1('BEST', this)">只看各組首選 ({sum(1 for x in l1_signals if x.cluster_rank==1)})</button>
       </div>
     </div>
     <div class="l1-grid">
@@ -1063,7 +1103,7 @@ def render_dashboard_html(
         <div class="sec-num">03</div>
         <div class="sec-titles">
           <h2>全品種大包細（Top-Down）市況總表</h2>
-          <p>每個市場均可展開 H1 結構圖，或按「💬 問教練」直接發問／上傳 TradingView 截圖把脈</p>
+          <p>按相關性分組監控全 {len(contexts)} 個市場；每個品種均可展開 H1 結構圖，或按「💬 問教練」把脈</p>
         </div>
       </div>
       <button class="pill-cta" id="btn_toggle_all" onclick="toggleAllCtx(this)">
@@ -1071,13 +1111,20 @@ def render_dashboard_html(
         <span class="pill-arrow">↓</span>
       </button>
     </div>
+    <div class="filter-bar">
+      <button class="filter-btn grp-fbtn active" onclick="filterAssetGroup('ALL', this)">全部 ({len(contexts)})</button>
+      <button class="filter-btn grp-fbtn" onclick="filterAssetGroup('CRYPTO', this)">加密貨幣 ({sum(1 for c in contexts if c.asset_group=='CRYPTO')})</button>
+      <button class="filter-btn grp-fbtn" onclick="filterAssetGroup('COMMODITIES', this)">商品 ({sum(1 for c in contexts if c.asset_group=='COMMODITIES')})</button>
+      <button class="filter-btn grp-fbtn" onclick="filterAssetGroup('INDICES', this)">指數 ({sum(1 for c in contexts if c.asset_group=='INDICES')})</button>
+      <button class="filter-btn grp-fbtn" onclick="filterAssetGroup('FX', this)">外匯 ({sum(1 for c in contexts if c.asset_group=='FX')})</button>
+    </div>
     <div class="mobile-hint">👈 手機提示：表格可左右滑動；最右邊可「展開結構圖」或「💬 問教練」</div>
     <div class="tbl-scroll">
     <table class="matrix">
       <thead>
         <tr>
-          <th>品種</th><th>最新報價／實時點差</th><th>D1 市場狀態與撞山</th><th>H4 市況與橫行位置</th>
-          <th>星期一 06:00 有利區</th><th>DXY 貨幣背馳</th><th>前日兜形單峰 POC</th><th>H1 雷達狀態</th><th>M15 雷達狀態</th><th>數據延遲</th><th>操作</th>
+          <th>品種／單倉鎖分組</th><th>最新報價／實時點差</th><th>D1 市場狀態與撞山</th><th>H4 市況與待等動能</th>
+          <th>星期一 06:00 有利區</th><th>DXY／孖公仔背馳</th><th>前日兜形單峰 POC</th><th>H1 雷達狀態</th><th>M15 雷達狀態</th><th>數據延遲</th><th>操作</th>
         </tr>
       </thead>
       <tbody>
@@ -1254,11 +1301,29 @@ window.addEventListener('scroll', () => {{
   else fab.classList.remove('show');
 }}, {{ passive: true }});
 
-function filterTF(tf, btn) {{
-  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+function filterL2(mode, btn) {{
+  document.querySelectorAll('#sec-l2 .filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   document.querySelectorAll('.subcard-l2').forEach(el => {{
-    el.style.display = (tf === 'ALL' || el.dataset.tf === tf) ? 'block' : 'none';
+    const ok = (mode === 'ALL') || (mode === 'BEST' && el.dataset.rank === '1') || (el.dataset.tf === mode);
+    el.style.display = ok ? 'block' : 'none';
+  }});
+}}
+function filterL1(mode, btn) {{
+  document.querySelectorAll('.l1-fbtn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.subcard-l1').forEach(el => {{
+    el.style.display = (mode === 'ALL' || el.dataset.rank === '1') ? 'block' : 'none';
+  }});
+}}
+function filterAssetGroup(grp, btn) {{
+  document.querySelectorAll('.grp-fbtn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.sym-row').forEach(r => {{
+    r.style.display = (grp === 'ALL' || r.dataset.grp === grp) ? 'table-row' : 'none';
+  }});
+  document.querySelectorAll('.ctx-drawer').forEach(r => {{
+    if (grp !== 'ALL' && r.dataset.grp !== grp) r.style.display = 'none';
   }});
 }}
 function toggleCtx(id, btn) {{

@@ -19,6 +19,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from radar.config import (
+    CLUSTER_LABEL_ZH,
     COST_GREEN_MAX,
     COST_YELLOW_MAX,
     InstrumentSpec,
@@ -89,8 +90,11 @@ ENGINE_SHORT_ZH = {
 class SymbolContext:
     symbol: str
     display_name: str
+    short_zh: str
     asset_class: str
+    asset_group: str
     cluster: str
+    cluster_zh: str
     digits: int
     last_price: float
     last_bar_h1: pd.Timestamp
@@ -162,6 +166,11 @@ class RadarSignal:
     fib_levels: Dict[str, float] = field(default_factory=dict)
     blue_money_target: Optional[float] = None
     chart_path: Optional[str] = None
+    cluster: str = ""
+    cluster_zh: str = ""
+    cluster_rank: int = 1
+    cluster_best_sym: str = ""
+    cluster_peer_note: str = ""
 
 
 def _state_label_zh(st: int) -> str:
@@ -217,22 +226,22 @@ def compute_session_poc_single_peak(df_h1: pd.DataFrame) -> Tuple[float, bool]:
     return poc_px, is_valid
 
 
-def detect_dxy_smt(
-    symbol: str,
+def detect_pair_smt(
     sym_df: pd.DataFrame,
-    dxy_df: pd.DataFrame,
+    ref_df: pd.DataFrame,
+    ref_label: str,
     tf_label: str,
+    invert_ref: bool = False,
     max_pivot_age_bars: int = 18,
 ) -> Tuple[int, str]:
-    if symbol not in ("EURUSD", "GBPUSD", "USDJPY") or sym_df.empty or dxy_df.empty:
-        return 0, ""
-    if len(sym_df) < 30 or len(dxy_df) < 30:
+    """偵測任意孖公仔／對照基準（如 DXY、黃金vs白銀、納指vs標普、美日vs美瑞、BTCvsETH）強弱背馳（SMT）。"""
+    if sym_df.empty or ref_df.empty or len(sym_df) < 30 or len(ref_df) < 30:
         return 0, ""
 
     s_atr = compute_atr(sym_df, 14).to_numpy(dtype=np.float64)
-    d_atr = compute_atr(dxy_df, 14).to_numpy(dtype=np.float64)
+    d_atr = compute_atr(ref_df, 14).to_numpy(dtype=np.float64)
     s_pivs, _, _, _, _ = detect_confirmed_pivots(sym_df, s_atr, window_l=3, min_atr_mult=1.0)
-    d_pivs, _, _, _, _ = detect_confirmed_pivots(dxy_df, d_atr, window_l=3, min_atr_mult=1.0)
+    d_pivs, _, _, _, _ = detect_confirmed_pivots(ref_df, d_atr, window_l=3, min_atr_mult=1.0)
 
     n_s = len(sym_df)
     tol_td = pd.Timedelta(hours=8) if tf_label == "H4" else pd.Timedelta(hours=3)
@@ -243,8 +252,6 @@ def detect_dxy_smt(
     s_phs = [p for p in s_pivs if p.kind == +1]
     d_pls = [p for p in d_pivs if p.kind == -1]
     d_phs = [p for p in d_pivs if p.kind == +1]
-
-    inverts_dxy = symbol in ("EURUSD", "GBPUSD")
 
     def _nearest(pivs: List[Pivot], ts: pd.Timestamp) -> Optional[Pivot]:
         best = None
@@ -258,39 +265,103 @@ def detect_dxy_smt(
 
     if len(s_pls) >= 2 and (n_s - 1 - s_pls[-1].confirm_idx) <= max_pivot_age_bars:
         p1, p2 = s_pls[-2], s_pls[-1]
-        d_target = d_phs if inverts_dxy else d_pls
+        d_target = d_phs if invert_ref else d_pls
         q1, q2 = _nearest(d_target, p1.timestamp), _nearest(d_target, p2.timestamp)
         if q1 is not None and q2 is not None and q1.bar_idx != q2.bar_idx:
             s_lower = p2.price < p1.price - 0.05 * s_atr_last
             s_higher = p2.price > p1.price + 0.05 * s_atr_last
-            if inverts_dxy:
+            if invert_ref:
                 d_higher = q2.price > q1.price + 0.05 * d_atr_last
                 d_fail_hi = q2.price <= q1.price + 0.05 * d_atr_last
                 if (s_lower and d_fail_hi) or ((not s_lower) and d_higher):
-                    return +1, f"{tf_label} 買升背馳 (對比 DXY)"
+                    return +1, f"{tf_label} 買升背馳 (對比 {ref_label})"
             else:
                 d_lower = q2.price < q1.price - 0.05 * d_atr_last
                 if (s_lower and not d_lower) or (s_higher and d_lower):
-                    return +1, f"{tf_label} 買升背馳 (對比 DXY)"
+                    return +1, f"{tf_label} 買升背馳 (對比 {ref_label})"
 
     if len(s_phs) >= 2 and (n_s - 1 - s_phs[-1].confirm_idx) <= max_pivot_age_bars:
         p1, p2 = s_phs[-2], s_phs[-1]
-        d_target = d_pls if inverts_dxy else d_phs
+        d_target = d_pls if invert_ref else d_phs
         q1, q2 = _nearest(d_target, p1.timestamp), _nearest(d_target, p2.timestamp)
         if q1 is not None and q2 is not None and q1.bar_idx != q2.bar_idx:
             s_higher = p2.price > p1.price + 0.05 * s_atr_last
             s_lower = p2.price < p1.price - 0.05 * s_atr_last
-            if inverts_dxy:
+            if invert_ref:
                 d_lower = q2.price < q1.price - 0.05 * d_atr_last
                 d_fail_lo = q2.price >= q1.price - 0.05 * d_atr_last
                 if (s_higher and d_fail_lo) or ((not s_higher) and d_lower):
-                    return -1, f"{tf_label} 買跌背馳 (對比 DXY)"
+                    return -1, f"{tf_label} 買跌背馳 (對比 {ref_label})"
             else:
                 d_higher = q2.price > q1.price + 0.05 * d_atr_last
                 if (s_higher and not d_higher) or (s_lower and d_higher):
-                    return -1, f"{tf_label} 買跌背馳 (對比 DXY)"
+                    return -1, f"{tf_label} 買跌背馳 (對比 {ref_label})"
 
     return 0, ""
+
+
+# 孖公仔同向對照表（用於跨品種 SMT 強弱背馳）
+TWIN_SMT_PEER: Dict[str, Tuple[str, str]] = {
+    "BTCUSD": ("ETHUSD", "以太幣"),
+    "ETHUSD": ("BTCUSD", "比特幣"),
+    "XAUUSD": ("XAGUSD", "白銀"),
+    "XAGUSD": ("XAUUSD", "黃金"),
+    "NAS100": ("SPX500", "標普"),
+    "SPX500": ("NAS100", "納指"),
+    "USDJPY": ("USDCHF", "美瑞"),
+    "USDCHF": ("USDJPY", "美日"),
+    "GBPJPY": ("EURJPY", "歐日"),
+    "EURJPY": ("GBPJPY", "鎊日"),
+}
+
+
+def detect_symbol_smt(
+    symbol: str,
+    df_h4: pd.DataFrame,
+    df_h1: pd.DataFrame,
+    dxy_h4: pd.DataFrame,
+    dxy_h1: pd.DataFrame,
+    peer_h4_map: Dict[str, pd.DataFrame],
+    peer_h1_map: Dict[str, pd.DataFrame],
+) -> Tuple[int, int, str]:
+    """整合 DXY 貨幣背馳 ＋ 孖公仔強弱背馳（優先保留 H4，其次 H1）。"""
+    notes: List[str] = []
+    smt_h4, smt_h1 = 0, 0
+
+    # 1. DXY 貨幣背馳（所有美元直盤：歐/鎊/澳反相關，美日/美瑞正相關）
+    if symbol in ("EURUSD", "GBPUSD", "AUDUSD", "USDJPY", "USDCHF"):
+        inv = symbol in ("EURUSD", "GBPUSD", "AUDUSD")
+        d4, n4 = detect_pair_smt(df_h4, dxy_h4, "DXY", "H4", invert_ref=inv)
+        d1, n1 = detect_pair_smt(df_h1.tail(250), dxy_h1.tail(250), "DXY", "H1", invert_ref=inv)
+        if d4 != 0:
+            smt_h4 = d4
+            notes.append(n4)
+        if d1 != 0:
+            smt_h1 = d1
+            notes.append(n1)
+
+    # 2. 孖公仔強弱背馳（BTC/ETH、金/銀、納/標、美日/美瑞、鎊日/歐日）
+    peer_info = TWIN_SMT_PEER.get(symbol)
+    if peer_info is not None:
+        p_sym, p_lbl = peer_info
+        p_h4 = peer_h4_map.get(p_sym, pd.DataFrame())
+        p_h1 = peer_h1_map.get(p_sym, pd.DataFrame())
+        if not p_h4.empty:
+            t4, tn4 = detect_pair_smt(df_h4, p_h4, p_lbl, "H4", invert_ref=False)
+            if t4 != 0:
+                if smt_h4 == 0:
+                    smt_h4 = t4
+                if tn4 not in notes:
+                    notes.append(tn4)
+        if not p_h1.empty and len(notes) < 2:
+            t1, tn1 = detect_pair_smt(df_h1.tail(250), p_h1.tail(250), p_lbl, "H1", invert_ref=False)
+            if t1 != 0:
+                if smt_h1 == 0:
+                    smt_h1 = t1
+                if tn1 not in notes:
+                    notes.append(tn1)
+
+    return smt_h4, smt_h1, ("｜".join(notes[:2]) or "—")
 
 
 def _find_h1_eq_blue_money(h1: pd.DataFrame, h1_pivots: List[Pivot], atr_last: float) -> List[Tuple[str, float]]:
@@ -385,10 +456,16 @@ def _score_radar_signal(
     if spec.session_profile == "HK_INDEX":
         in_sess = (9 <= hr <= 11) or (13 <= hr <= 16)
         s_time = 1.0 if (9 <= hr <= 11) else (0.5 if in_sess else 0.0)
+    elif spec.session_profile == "CRYPTO_24_7":
+        # 加密貨幣 24/7 運作，歐美重疊流動性最佳；配合星期一開市價有利區再加分
+        s_time = 1.0 if (14 <= hr <= 23) else 0.5
+        fav_mon = np.isfinite(ctx.mon_open) and ((direction == +1 and entry_px < ctx.mon_open) or (direction == -1 and entry_px > ctx.mon_open))
+        if fav_mon:
+            s_time += 0.5
     else:
         in_sess = (14 <= hr <= 17) or (19 <= hr <= 23)
         s_time = 0.5 if in_sess else 0.0
-        if spec.asset_class_en == "FX_Majors" or spec.symbol == "XAUUSD":
+        if spec.asset_class_en in ("FX_Majors", "FX_Crosses") or spec.symbol in ("XAUUSD", "XAGUSD"):
             fav_mon = np.isfinite(ctx.mon_open) and ((direction == +1 and entry_px < ctx.mon_open) or (direction == -1 and entry_px > ctx.mon_open))
             if ctx.is_tue_wed and fav_mon:
                 s_time += 1.0
@@ -865,6 +942,76 @@ def _scan_execution_tf(
     return list(dedup_l2.values()), l1_sigs
 
 
+def _rank_correlated_signals(
+    signals: List[RadarSignal],
+    ctx_by_sym: Dict[str, SymbolContext],
+    is_l2: bool,
+) -> List[RadarSignal]:
+    """
+    針對同一相關性單倉鎖分組（如 美日/美瑞、歐/鎊/澳、金/銀、納/標/德、BTC/ETH）且同方向的訊號：
+      - 自動評選出「👑 同組首選 (cluster_rank=1)」：高共鳴分 → 低點差成本 → 有背馳印證 → 較新鮮
+      - 其他同組品種保留作「📎 同組參考 (cluster_rank>=2)」，方便對照印證而唔重複疊倉！
+    """
+    for s in signals:
+        c = ctx_by_sym[s.symbol]
+        s.cluster = c.cluster
+        s.cluster_zh = c.cluster_zh
+        s.cluster_rank = 1
+        s.cluster_best_sym = s.symbol
+        s.cluster_peer_note = ""
+
+    groups: Dict[Tuple[str, int], List[RadarSignal]] = {}
+    for s in signals:
+        groups.setdefault((s.cluster, s.direction), []).append(s)
+
+    for (_, d_dir), grp in groups.items():
+        if len(grp) <= 1:
+            continue
+
+        def _sort_key(sig: RadarSignal) -> tuple:
+            c = ctx_by_sym[sig.symbol]
+            smt_hit = int(c.dxy_smt_h4 == d_dir or c.dxy_smt_h1 == d_dir)
+            if is_l2:
+                return (-sig.score, sig.cost_in_r, -smt_hit, sig.bars_ago, sig.symbol)
+            tf_pri = 0 if sig.timeframe == "H1" else (1 if sig.timeframe == "H4/H1" else 2)
+            return (tf_pri, -smt_hit, sig.bars_ago, sig.symbol)
+
+        ranked = sorted(grp, key=_sort_key)
+        best = ranked[0]
+        best_c = ctx_by_sym[best.symbol]
+        # 只列出不同品種的同組兄弟作為板塊共振參考（避免同一品種 H1 + M15 自己印證自己）
+        peer_names = []
+        for other in ranked[1:]:
+            if other.symbol != best.symbol:
+                oc = ctx_by_sym[other.symbol]
+                lbl = f"{oc.short_zh}({other.symbol} {other.timeframe})"
+                if lbl not in peer_names:
+                    peer_names.append(lbl)
+
+        best.cluster_rank = 1
+        best.cluster_best_sym = best.symbol
+        if peer_names:
+            best.cluster_peer_note = (
+                f"🔗 同組板塊印證：{'、'.join(peer_names)} 同步出同向訊號（確認聯動共振，嚴守單倉鎖只開呢隻！）"
+            )
+
+        for idx, other in enumerate(ranked[1:], start=2):
+            other.cluster_rank = idx
+            other.cluster_best_sym = best.symbol
+            if other.symbol == best.symbol:
+                other.cluster_peer_note = f"📎 同品種多週期呼應（主參考：{best.timeframe}）"
+            else:
+                other.cluster_peer_note = (
+                    f"📎 同組次選參考（{best_c.cluster_zh} 更靚首選：{best_c.display_name} [{best.timeframe}]，嚴守單倉鎖勿疊倉）"
+                )
+
+    if is_l2:
+        signals.sort(key=lambda s: (0 if s.cluster_rank == 1 else 1, -s.score, s.bars_ago))
+    else:
+        signals.sort(key=lambda s: (0 if s.cluster_rank == 1 else 1, s.bars_ago, s.symbol))
+    return signals
+
+
 def analyze_watchlist(
     data_map: Dict[str, Dict[str, pd.DataFrame]],
     lag_map: Dict[str, Dict[str, float]],
@@ -872,19 +1019,27 @@ def analyze_watchlist(
     tfs: Tuple[str, ...] = ("H1", "M15"),
 ) -> Tuple[List[SymbolContext], List[RadarSignal], List[RadarSignal]]:
     dxy_h4 = resample_h1_to_h4(dxy_h1) if not dxy_h1.empty else pd.DataFrame()
+
+    # 預先準備所有品種 H4 與 H1 DataFrame，供孖公仔跨品種 SMT 強弱背馳比對
+    peer_h1_map: Dict[str, pd.DataFrame] = {}
+    peer_h4_map: Dict[str, pd.DataFrame] = {}
+    for sym in WATCHLIST:
+        df_h1_raw = data_map.get(sym, {}).get("H1", pd.DataFrame())
+        if not df_h1_raw.empty and len(df_h1_raw) >= 120:
+            peer_h1_map[sym] = df_h1_raw
+            peer_h4_map[sym] = resample_h1_to_h4(df_h1_raw)
+
     contexts: List[SymbolContext] = []
     all_l2: List[RadarSignal] = []
     all_l1: List[RadarSignal] = []
 
     for sym, spec in WATCHLIST.items():
-        if sym not in data_map:
+        if sym not in peer_h1_map:
             continue
-        df_h1 = data_map[sym].get("H1", pd.DataFrame())
+        df_h1 = peer_h1_map[sym]
+        df_h4 = peer_h4_map[sym]
         df_m15 = data_map[sym].get("M15", pd.DataFrame())
-        if df_h1.empty or len(df_h1) < 120:
-            continue
 
-        df_h4 = resample_h1_to_h4(df_h1)
         df_d1 = resample_h1_to_d1_hkt06(df_h1)
         d1_st, _ = compute_d1_structure(df_d1)
         h4_st, h4_pivs, h4_obs = compute_h4_context(df_h4)
@@ -924,9 +1079,7 @@ def analyze_watchlist(
         last_h1_ts = df_h1.index[-1]
         is_tw = last_h1_ts.weekday() in (1, 2)
 
-        smt_h4, note_h4 = detect_dxy_smt(sym, df_h4, dxy_h4, "H4")
-        smt_h1, note_h1 = detect_dxy_smt(sym, df_h1.tail(250), dxy_h1.tail(250), "H1")
-        smt_note = "｜".join([x for x in (note_h4, note_h1) if x]) or "—"
+        smt_h4, smt_h1, smt_note = detect_symbol_smt(sym, df_h4, df_h1, dxy_h4, dxy_h1, peer_h4_map, peer_h1_map)
 
         poc_px, poc_ok = compute_session_poc_single_peak(df_h1)
         h1_atr_s = compute_atr(df_h1, 14)
@@ -941,8 +1094,10 @@ def analyze_watchlist(
         act_h4_obs = [ob for ob in h4_obs if (not ob.mitigated) and ob.available_at <= now_ts and (now_ts - ob.available_at) <= pd.Timedelta(days=12)]
 
         ctx = SymbolContext(
-            symbol=sym, display_name=spec.display_name, asset_class=spec.asset_class,
-            cluster=spec.cluster, digits=spec.digits, last_price=last_px,
+            symbol=sym, display_name=spec.display_name, short_zh=spec.short_zh,
+            asset_class=spec.asset_class, asset_group=spec.asset_group,
+            cluster=spec.cluster, cluster_zh=CLUSTER_LABEL_ZH.get(spec.cluster, spec.cluster),
+            digits=spec.digits, last_price=last_px,
             last_bar_h1=last_h1_ts, last_bar_m15=(df_m15.index[-1] if not df_m15.empty else None),
             lag_h1_min=lag_map[sym].get("H1", float("nan")),
             lag_m15_min=lag_map[sym].get("M15", float("nan")),
@@ -978,6 +1133,7 @@ def analyze_watchlist(
 
         contexts.append(ctx)
 
-    all_l2.sort(key=lambda s: (-s.score, s.bars_ago))
-    all_l1.sort(key=lambda s: (s.bars_ago, s.symbol))
+    ctx_by_sym = {c.symbol: c for c in contexts}
+    all_l2 = _rank_correlated_signals(all_l2, ctx_by_sym, is_l2=True)
+    all_l1 = _rank_correlated_signals(all_l1, ctx_by_sym, is_l2=False)
     return contexts, all_l2, all_l1

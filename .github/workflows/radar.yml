@@ -2,9 +2,10 @@ name: Cycle 3 Cloud Radar (Mobile + Telegram)
 
 on:
   schedule:
-    # Mon-Fri 09:02 - 23:47 HKT (UTC 01:02 - 15:47), 2 mins after every M15/H1 bar close
-    # Covers HK 晨光第一槍 + 歐盤 + 美盤重疊; pauses automatically on weekends & overnight
+    # Mon-Fri 09:02 - 23:47 HKT (UTC 01:02 - 15:47), 2 mins after every M15/H1 bar close (all 16 markets)
     - cron: '2,17,32,47 1-15 * * 1-5'
+    # Sat-Sun 24/7 Crypto scan every 30 mins (BTCUSD + ETHUSD only)
+    - cron: '2,32 * * * 6,0'
   workflow_dispatch:
     inputs:
       send_summary:
@@ -75,7 +76,14 @@ jobs:
         run: |
           EXTRA_FLAGS=""
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.send_summary }}" = "true" ]; then
-            EXTRA_FLAGS="--send-summary"
+            EXTRA_FLAGS="$EXTRA_FLAGS --send-summary"
+          fi
+          # On Sat/Sun scheduled runs, scan 24/7 Crypto (BTCUSD, ETHUSD) only
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            DOW_UTC=$(date -u +%u)
+            if [ "$DOW_UTC" -ge 6 ]; then
+              EXTRA_FLAGS="$EXTRA_FLAGS --crypto-only"
+            fi
           fi
           python radar/run_radar.py --once --cloud --no-beep $EXTRA_FLAGS
 

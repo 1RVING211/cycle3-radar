@@ -106,10 +106,10 @@ def fetch_chunk_with_retry(
     raise RuntimeError(f"Failed to download {instrument} [{start_utc}..{end_utc}] after {max_retries} retries: {last_exc}")
 
 
-def clean_ohlcv_df(df: pd.DataFrame, is_h1: bool = False) -> pd.DataFrame:
+def clean_ohlcv_df(df: pd.DataFrame, is_h1: bool = False, keep_weekends: bool = False) -> pd.DataFrame:
     """
-    Remove duplicates, weekend ghost bars, and flat zero-volume artifacts.
-    Convert UTC index to Asia/Hong_Kong (HKT, GMT+8).
+    Remove duplicates, weekend ghost bars (unless keep_weekends=True for 24/7 Crypto),
+    and flat zero-volume artifacts. Convert UTC index to Asia/Hong_Kong (HKT, GMT+8).
     """
     if df.empty:
         return df
@@ -118,16 +118,17 @@ def clean_ohlcv_df(df: pd.DataFrame, is_h1: bool = False) -> pd.DataFrame:
     df.index = pd.to_datetime(df.index, utc=True)
     df = df[~df.index.duplicated(keep="last")].sort_index()
 
-    # Drop weekend closure window in UTC:
-    # Friday >= 22:00 UTC (Sat 06:00 HKT), all Saturday UTC, Sunday < 21:00 UTC (Mon 05:00 HKT)
-    wd = df.index.weekday
-    hr = df.index.hour
-    is_weekend = (
-        (wd == 5)
-        | ((wd == 4) & (hr >= 22))
-        | ((wd == 6) & (hr < 21))
-    )
-    df = df[~is_weekend]
+    if not keep_weekends:
+        # Drop weekend closure window in UTC:
+        # Friday >= 22:00 UTC (Sat 06:00 HKT), all Saturday UTC, Sunday < 21:00 UTC (Mon 05:00 HKT)
+        wd = df.index.weekday
+        hr = df.index.hour
+        is_weekend = (
+            (wd == 5)
+            | ((wd == 4) & (hr >= 22))
+            | ((wd == 6) & (hr < 21))
+        )
+        df = df[~is_weekend]
 
     # Drop ghost zero-volume completely flat bars
     if "volume" in df.columns:
