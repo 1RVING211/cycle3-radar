@@ -1189,12 +1189,14 @@ def render_dashboard_html(
       </div>
       <input type="password" id="gemini_key_input" placeholder="貼上 AIzaSy... Gemini API Key" autocomplete="off">
       <select id="gemini_model_select">
-        <option value="gemini-2.5-flash">gemini-2.5-flash（推薦・免費快＋睇圖極準）</option>
-        <option value="gemini-2.5-pro">gemini-2.5-pro（深度把脈分析）</option>
-        <option value="gemini-2.0-flash">gemini-2.0-flash（備用快速模型）</option>
+        <option value="gemini-3.8-flash">gemini-3.8-flash（推薦・最新免費快＋睇圖極準）</option>
+        <option value="gemini-3.8-pro">gemini-3.8-pro（最新深度把脈）</option>
+        <option value="gemini-3.0-flash">gemini-3.0-flash</option>
+        <option value="gemini-2.5-flash">gemini-2.5-flash（舊版備用）</option>
       </select>
       <div class="key-row">
-        <button class="send-btn" onclick="saveGeminiKey()">儲存 Key</button>
+        <button class="send-btn" onclick="saveGeminiKey()">儲存並偵測可用模型</button>
+        <button class="icon-btn" onclick="fetchAvailableModels(true)">🔄 刷新模型清單</button>
         <button class="icon-btn" onclick="clearGeminiKey()">清除 Key</button>
         <button class="icon-btn" onclick="toggleKeyPanel(false)">收起</button>
       </div>
@@ -1356,7 +1358,65 @@ function closeLightbox() {{ document.getElementById('lightbox').classList.remove
 
 // === AI Coach Functions ===
 function getSavedKey() {{ return (localStorage.getItem('c3_radar_gemini_key') || '').trim(); }}
-function getSavedModel() {{ return localStorage.getItem('c3_radar_gemini_model') || 'gemini-2.5-flash'; }}
+function getSavedModel() {{
+  const m = (localStorage.getItem('c3_radar_gemini_model') || '').trim();
+  if (!m || m === 'gemini-2.5-pro' || m === 'gemini-2.0-flash') return 'gemini-3.8-flash';
+  return m;
+}}
+
+function ensureModelOption(modelId) {{
+  const sel = document.getElementById('gemini_model_select');
+  if (!sel || !modelId) return;
+  if (!Array.from(sel.options).some(o => o.value === modelId)) {{
+    const opt = document.createElement('option');
+    opt.value = modelId;
+    opt.textContent = modelId;
+    sel.insertBefore(opt, sel.firstChild);
+  }}
+  sel.value = modelId;
+}}
+
+async function fetchAvailableModels(verbose) {{
+  const key = (document.getElementById('gemini_key_input').value || getSavedKey()).trim();
+  if (!key) {{
+    if (verbose) appendSysMsg('⚠️ 請先貼上 Gemini API Key 再刷新模型清單。');
+    return [];
+  }}
+  try {{
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+    const d = await r.json();
+    if (!r.ok || !d.models) return [];
+    const list = d.models
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /^models\/gemini-/i.test(m.name || ''))
+      .map(m => m.name.replace(/^models\//, ''))
+      .filter(id => !/(embedding|aqa|imagen|veo|tts|audio|robotics|computer-use)/i.test(id));
+    // 優先排序：最新版 flash -> 最新版 pro -> 其他
+    list.sort((a, b) => {{
+      const score = x => (/flash/i.test(x) ? 200 : (/pro/i.test(x) ? 100 : 0)) + (parseFloat((x.match(/gemini-([0-9.]+)/i) || [0,0])[1]) || 0) * 10 - (/exp|preview|lite|001/i.test(x) ? 3 : 0);
+      return score(b) - score(a);
+    }});
+    if (list.length) {{
+      const sel = document.getElementById('gemini_model_select');
+      const cur = getSavedModel();
+      sel.innerHTML = '';
+      list.forEach((id, i) => {{
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = i === 0 ? (id + '（推薦・最新可用）') : id;
+        sel.appendChild(opt);
+      }});
+      const chosen = list.includes(cur) ? cur : list[0];
+      sel.value = chosen;
+      localStorage.setItem('c3_radar_gemini_model', chosen);
+      updateKeyBadge();
+      if (verbose) appendSysMsg('✅ 已自動偵測到 ' + list.length + ' 個可用模型，已切換至：' + chosen);
+    }}
+    return list;
+  }} catch (e) {{
+    if (verbose) appendSysMsg('⚠️ 無法取得模型清單：' + e);
+    return [];
+  }}
+}}
 
 function updateKeyBadge() {{
   const k = getSavedKey();
@@ -1371,18 +1431,20 @@ function toggleKeyPanel(forceState) {{
   p.classList.toggle('open', show);
   if (show) {{
     document.getElementById('gemini_key_input').value = getSavedKey();
-    document.getElementById('gemini_model_select').value = getSavedModel();
+    ensureModelOption(getSavedModel());
   }}
 }}
 
-function saveGeminiKey() {{
+async function saveGeminiKey() {{
   const k = document.getElementById('gemini_key_input').value.trim();
   const m = document.getElementById('gemini_model_select').value;
   if (k) localStorage.setItem('c3_radar_gemini_key', k);
   localStorage.setItem('c3_radar_gemini_model', m);
   updateKeyBadge();
+  const list = await fetchAvailableModels(false);
+  const finalM = getSavedModel();
   toggleKeyPanel(false);
-  appendSysMsg('✅ 已於本機儲存設定（模型：' + m + '），而家可以直接發問或上傳截圖！');
+  appendSysMsg('✅ 已於本機儲存設定（模型：' + finalM + (list.length ? '｜共偵測 ' + list.length + ' 個可用模型' : '') + '），而家可以直接發問或上傳截圖！');
 }}
 
 function clearGeminiKey() {{
@@ -1597,24 +1659,41 @@ async function sendCoachMessage() {{
       contents.push({{ role: m.role === 'user' ? 'user' : 'model', parts }});
     }});
 
-    const model = getSavedModel();
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
-    const resp = await fetch(url, {{
-      method: 'POST',
-      headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify({{
-        systemInstruction: {{ parts: [{{ text: CYCLE3_SYSTEM_PROMPT }}] }},
-        contents,
-        generationConfig: {{ temperature: 0.4, maxOutputTokens: 1600 }}
-      }})
-    }});
-    const data = await resp.json();
-    if (!resp.ok || data.error) {{
-      const errMsg = (data.error && data.error.message) ? data.error.message : ('HTTP ' + resp.status);
-      hist[hist.length - 1] = {{ role: 'ai', text: '❌ Gemini API 錯誤：`' + errMsg + '`\\n請點右上 **⚙️ Key** 檢查 API Key 或切換模型。' }};
+    async function callModel(modelName) {{
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key);
+      const r = await fetch(url, {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{
+          systemInstruction: {{ parts: [{{ text: CYCLE3_SYSTEM_PROMPT }}] }},
+          contents,
+          generationConfig: {{ temperature: 0.4, maxOutputTokens: 1600 }}
+        }})
+      }});
+      return {{ ok: r.ok, status: r.status, data: await r.json() }};
+    }}
+
+    let model = getSavedModel();
+    let res = await callModel(model);
+
+    // 若舊模型已下架／不支援，自動查詢帳號最新可用模型並無縫重試一次！
+    if ((!res.ok || res.data.error) && /no longer available|not found|deprecated|not supported/i.test((res.data.error && res.data.error.message) || '')) {{
+      const avail = await fetchAvailableModels(false);
+      const fallback = avail.find(m => m !== model) || 'gemini-3.8-flash';
+      if (fallback && fallback !== model) {{
+        model = fallback;
+        localStorage.setItem('c3_radar_gemini_model', model);
+        updateKeyBadge();
+        res = await callModel(model);
+      }}
+    }}
+
+    if (!res.ok || res.data.error) {{
+      const errMsg = (res.data.error && res.data.error.message) ? res.data.error.message : ('HTTP ' + res.status);
+      hist[hist.length - 1] = {{ role: 'ai', text: '❌ Gemini API 錯誤（' + model + '）：`' + errMsg + '`\\n請點右上 **⚙️ Key → 🔄 刷新模型清單** 揀選最新可用模型。' }};
     }} else {{
-      const reply = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts)
-        ? data.candidates[0].content.parts.map(p => p.text || '').join('')
+      const reply = (res.data.candidates && res.data.candidates[0] && res.data.candidates[0].content && res.data.candidates[0].content.parts)
+        ? res.data.candidates[0].content.parts.map(p => p.text || '').join('')
         : '（未收到回覆內容）';
       hist[hist.length - 1] = {{ role: 'ai', text: reply }};
     }}
