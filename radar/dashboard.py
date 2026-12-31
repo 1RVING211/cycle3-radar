@@ -31,6 +31,15 @@ LOGO_SVG_SM = """<svg class="brand-svg" viewBox="0 0 64 48" width="38" height="2
   <polygon points="32,12 41,24 32,36 23,24" fill="#f59332"/>
 </svg>"""
 
+# 統一 Aimenzone 暖橙／純白線條風格輕量 SVG 圖示（取代雜亂系統 Emoji）
+ICO_CHAT = '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-12.3 7.6L3 21l1.4-5.2A8.5 8.5 0 1 1 21 12Z"/></svg>'
+ICO_KEY = '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#f59332" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.9 12.1 20 3m-3 3 2 2m-4.5 0.5 2 2"/></svg>'
+ICO_COPY = '<svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+ICO_TRASH = '<svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg>'
+ICO_IMG = '<svg class="ui-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#f59332" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6" fill="#f59332" stroke="none"/><path d="m21 16-5-5-5 5-2.5-2.5L3 19"/></svg>'
+ICO_REFRESH = '<svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#f59332" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>'
+ICO_SEND = '<svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>'
+
 HERO_EMBLEM_SVG = """<svg class="hero-svg" viewBox="0 0 240 240" width="210" height="210" aria-hidden="true">
   <rect class="emblem-square" x="42" y="42" width="156" height="156" rx="4" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" transform="rotate(-11 120 120)"/>
   <circle class="emblem-brush-outer" cx="120" cy="120" r="90" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-dasharray="565" stroke-dashoffset="565" opacity="0.92"/>
@@ -253,7 +262,7 @@ def render_dashboard_html(
         lag_m15 = f"{c.lag_m15_min:.0f}分" if np.isfinite(c.lag_m15_min) else "—"
 
         btn_chart = f'<button class="mini-btn" id="btn_ctx_{c.symbol}" onclick="toggleCtx(\'ctx_{c.symbol}\', this)">展開結構圖</button>' if c.context_chart_path else "—"
-        btn_ask = f'<button class="ask-btn ask-btn-sm" onclick="openCoach(\'{ctx_key}\')">💬 問教練</button>'
+        btn_ask = f'<button class="ask-btn ask-btn-sm" onclick="openCoach(\'{ctx_key}\')">{ICO_CHAT}<span>問教練</span></button>'
         ctx_img = _embed_img_tag(c.context_chart_path, f"{c.display_name} H1 市況結構圖", img_id=f"img_ctx_{c.symbol}")
 
         matrix_rows.append(
@@ -326,7 +335,7 @@ def render_dashboard_html(
                 </div>
                 <div class="card-head-right">
                   <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')}（{s.bars_ago}根前）</span>
-                  <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
+                  <button class="ask-btn" onclick="openCoach('{sig_key}')">{ICO_CHAT}<span>問 Cycle 3 教練</span></button>
                 </div>
               </div>
               {peer_ribbon}
@@ -395,7 +404,7 @@ def render_dashboard_html(
                 </div>
                 <div class="card-head-right">
                   <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')} ｜ {html.escape(s.ref_label_zh)} {fmt_px(s.ref_level, c.digits)}</span>
-                  <button class="ask-btn" onclick="openCoach('{sig_key}')">💬 問 Cycle 3 教練</button>
+                  <button class="ask-btn" onclick="openCoach('{sig_key}')">{ICO_CHAT}<span>問 Cycle 3 教練</span></button>
                 </div>
               </div>
               {peer_ribbon}
@@ -436,9 +445,9 @@ def render_dashboard_html(
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Cycle 3 雷達">
   <meta name="theme-color" content="#0a0a0a">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest?v=3">
+  <link rel="apple-touch-icon" href="icon-aimen-192.png">
+  <link rel="icon" type="image/png" href="icon-aimen-192.png">
   {refresh_meta}
   <title>Cycle 3 盤口＋市況共鳴雷達（H1 + M15 戰情室）</title>
   <style>
@@ -530,6 +539,9 @@ def render_dashboard_html(
     }}
     .pill-cta:hover .pill-arrow {{ transform: translateX(2px); }}
     .nav-cfg-btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       background: #1c1512;
       color: var(--text-soft);
       border: 1px solid rgba(255,255,255,0.22);
@@ -541,6 +553,7 @@ def render_dashboard_html(
       transition: all 0.2s ease;
     }}
     .nav-cfg-btn:hover {{ border-color: var(--orange); color: #fff; }}
+    .ui-ico {{ display: inline-block; vertical-align: -2px; flex-shrink: 0; }}
 
     /* === Animated Hero === */
     .hero {{
@@ -686,6 +699,9 @@ def render_dashboard_html(
     .mini-btn:hover {{ background: var(--orange); color: #140f0d; border-color: var(--orange); }}
 
     .ask-btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       background: linear-gradient(135deg, #f59332, #e94b8a);
       color: #ffffff;
       border: none;
@@ -790,6 +806,9 @@ def render_dashboard_html(
     .coach-head-sub {{ font-size: 11.5px; color: var(--orange); margin-top: 2px; }}
     .coach-head-btns {{ display: flex; align-items: center; gap: 6px; flex-shrink: 0; }}
     .icon-btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       background: #241b18;
       color: var(--text-soft);
       border: 1px solid rgba(255,255,255,0.14);
@@ -932,21 +951,29 @@ def render_dashboard_html(
     }}
     .coach-input-bar textarea:focus {{ border-color: var(--orange); }}
     .att-btn {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       background: #241b18;
-      color: #fdba74;
+      color: var(--orange);
       border: 1px solid rgba(245,147,50,0.45);
       border-radius: 12px;
-      padding: 9px 11px;
-      font-size: 15px;
+      width: 42px;
+      height: 40px;
       cursor: pointer;
       flex-shrink: 0;
     }}
     .send-btn {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
       background: var(--orange);
       color: #140f0d;
       border: none;
       border-radius: 12px;
-      padding: 9px 15px;
+      padding: 9px 14px;
+      height: 40px;
       font-size: 13px;
       font-weight: 800;
       cursor: pointer;
@@ -1010,7 +1037,7 @@ def render_dashboard_html(
       </div>
     </a>
     <div class="nav-actions">
-      <button class="nav-cfg-btn" onclick="openCoachSettingsOnly()">⚙️ AI 教練設定</button>
+      <button class="nav-cfg-btn" onclick="openCoachSettingsOnly()">{ICO_KEY}<span>AI 教練設定</span></button>
       <a class="pill-cta" href="#sec-matrix">
         <span>市況總表</span>
         <span class="pill-arrow">→</span>
@@ -1170,19 +1197,19 @@ def render_dashboard_html(
   <div class="coach-sheet" role="dialog" aria-label="Cycle 3 AI 教練把脈">
     <div class="coach-head">
       <div>
-        <div class="coach-head-title" id="coach_title">💬 Cycle 3 AI 把脈教練</div>
+        <div class="coach-head-title" id="coach_title" style="display:flex;align-items:center;gap:7px;">{LOGO_SVG_SM}<span>Cycle 3 AI 把脈教練</span></div>
         <div class="coach-head-sub" id="coach_sub">已自動載入即時盤面數據</div>
       </div>
       <div class="coach-head-btns">
-        <button class="icon-btn" onclick="copyCoachContext()" title="複製盤面資料">📋 複製</button>
-        <button class="icon-btn" onclick="toggleKeyPanel()">⚙️ Key</button>
-        <button class="icon-btn" onclick="clearCoachChat()">🗑️ 清空</button>
+        <button class="icon-btn" onclick="copyCoachContext()" title="複製盤面資料">{ICO_COPY}<span>複製</span></button>
+        <button class="icon-btn" onclick="toggleKeyPanel()">{ICO_KEY}<span>Key</span></button>
+        <button class="icon-btn" onclick="clearCoachChat()">{ICO_TRASH}<span>清空</span></button>
         <button class="icon-btn" onclick="closeCoach()">✕</button>
       </div>
     </div>
 
     <div id="key_panel" class="key-panel">
-      <div><strong>🔑 設定免費 Gemini API Key（只需設定一次）</strong></div>
+      <div style="display:flex;align-items:center;gap:6px;">{ICO_KEY}<strong>設定免費 Gemini API Key（只需設定一次）</strong></div>
       <div class="sub" style="margin-top:3px;">
         前往 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費建立 API Key 並貼上。
         Key <strong>只會儲存在你呢部手機嘅瀏覽器本機空間（localStorage）</strong>，絕唔會上傳至 GitHub。
@@ -1196,7 +1223,7 @@ def render_dashboard_html(
       </select>
       <div class="key-row">
         <button class="send-btn" onclick="saveGeminiKey()">儲存並偵測可用模型</button>
-        <button class="icon-btn" onclick="fetchAvailableModels(true)">🔄 刷新模型清單</button>
+        <button class="icon-btn" onclick="fetchAvailableModels(true)">{ICO_REFRESH}<span>刷新模型清單</span></button>
         <button class="icon-btn" onclick="clearGeminiKey()">清除 Key</button>
         <button class="icon-btn" onclick="toggleKeyPanel(false)">收起</button>
       </div>
@@ -1220,9 +1247,9 @@ def render_dashboard_html(
 
     <div class="coach-input-bar">
       <input type="file" id="coach_file_input" accept="image/*" multiple style="display:none" onchange="handleCoachFiles(this.files)">
-      <button class="att-btn" title="上傳 TradingView 截圖" onclick="document.getElementById('coach_file_input').click()">🖼️</button>
-      <textarea id="coach_input" rows="1" placeholder="問教練（可按左邊 🖼️ 上傳 TradingView 4H/15m 截圖）..." onkeydown="if(event.key==='Enter' && !event.shiftKey){{event.preventDefault();sendCoachMessage();}}"></textarea>
-      <button id="coach_send_btn" class="send-btn" onclick="sendCoachMessage()">發送</button>
+      <button class="att-btn" title="上傳 TradingView 截圖" onclick="document.getElementById('coach_file_input').click()">{ICO_IMG}</button>
+      <textarea id="coach_input" rows="1" placeholder="問教練（可按左邊圖示上傳 TradingView 截圖）..." onkeydown="if(event.key==='Enter' && !event.shiftKey){{event.preventDefault();sendCoachMessage();}}"></textarea>
+      <button id="coach_send_btn" class="send-btn" onclick="sendCoachMessage()"><span>發送</span>{ICO_SEND}</button>
     </div>
   </div>
 </div>
@@ -1463,7 +1490,10 @@ function openCoach(itemKey, showSettings) {{
   const item = RADAR_COACH_MAP[itemKey];
   if (!item) return;
   currentCoachKey = itemKey;
-  document.getElementById('coach_title').textContent = '💬 ' + item.title;
+  const tEl = document.getElementById('coach_title');
+  const tSpan = tEl ? tEl.querySelector('span') : null;
+  if (tSpan) tSpan.textContent = item.title;
+  else if (tEl) tEl.textContent = item.title;
   document.getElementById('coach_sub').textContent = item.subtitle;
   document.getElementById('coach_backdrop').classList.add('open');
   document.body.style.overflow = 'hidden';
