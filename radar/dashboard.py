@@ -248,6 +248,9 @@ def render_dashboard_html(
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Cycle 3 雷達">
   <meta name="theme-color" content="#0b1120">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
   {refresh_meta}
   <title>Cycle 3 盤口＋市況共鳴雷達（H1 + M15 戰情室）</title>
   <style>
@@ -446,6 +449,9 @@ function closeLightbox() {{
   document.getElementById('lightbox').classList.remove('open');
 }}
 document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closeLightbox(); }});
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {{
+  navigator.serviceWorker.register('./sw.js').catch(() => {{}});
+}}
 </script>
 </body>
 </html>

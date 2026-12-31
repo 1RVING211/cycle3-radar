@@ -88,10 +88,11 @@ jobs:
             radar/output/forward_journal.csv
           key: radar-state-${{ github.run_id }}
 
-      - name: Prepare GitHub Pages site artifact
+      - name: Prepare GitHub Pages site artifact (with PWA install support)
         run: |
           mkdir -p _site
           cp radar/output/radar_dashboard.html _site/index.html
+          python radar/pwa_assets.py _site
           touch _site/.nojekyll
 
       - name: Upload Pages artifact
