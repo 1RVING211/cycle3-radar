@@ -263,6 +263,7 @@ def render_dashboard_html(
 
         btn_chart = f'<button class="mini-btn" id="btn_ctx_{c.symbol}" onclick="toggleCtx(\'ctx_{c.symbol}\', this)">展開結構圖</button>' if c.context_chart_path else "—"
         btn_ask = f'<button class="ask-btn ask-btn-sm" onclick="openCoach(\'{ctx_key}\')">{ICO_CHAT}<span>問教練</span></button>'
+        btn_cpy = f'<button class="icon-btn icon-btn-xs" title="一鍵複製盤面問 Antigravity" onclick="quickCopyForAntigravity(\'{ctx_key}\')">{ICO_COPY}</button>'
         ctx_img = _embed_img_tag(c.context_chart_path, f"{c.display_name} H1 市況結構圖", img_id=f"img_ctx_{c.symbol}")
 
         matrix_rows.append(
@@ -278,7 +279,7 @@ def render_dashboard_html(
               <td>{_status_badge(c.h1_status)}</td>
               <td>{_status_badge(c.m15_status)}</td>
               <td class="mono sub">H1: {lag_h1}<br>M15: {lag_m15}</td>
-              <td class="act-cell">{btn_chart} {btn_ask}</td>
+              <td class="act-cell">{btn_chart} {btn_ask} {btn_cpy}</td>
             </tr>
             <tr id="ctx_{c.symbol}" class="ctx-drawer" data-grp="{html.escape(c.asset_group)}" style="display:none;">
               <td colspan="11" style="padding:14px 16px; background:#140e0c;">{ctx_img}</td>
@@ -335,6 +336,7 @@ def render_dashboard_html(
                 </div>
                 <div class="card-head-right">
                   <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')}（{s.bars_ago}根前）</span>
+                  <button class="icon-btn" onclick="quickCopyForAntigravity('{sig_key}')" title="一鍵複製問 Antigravity">{ICO_COPY}<span>複製問你</span></button>
                   <button class="ask-btn" onclick="openCoach('{sig_key}')">{ICO_CHAT}<span>問 Cycle 3 教練</span></button>
                 </div>
               </div>
@@ -404,6 +406,7 @@ def render_dashboard_html(
                 </div>
                 <div class="card-head-right">
                   <span class="sub mono">{s.bar_time.strftime('%m-%d %H:%M HKT')} ｜ {html.escape(s.ref_label_zh)} {fmt_px(s.ref_level, c.digits)}</span>
+                  <button class="icon-btn" onclick="quickCopyForAntigravity('{sig_key}')" title="一鍵複製問 Antigravity">{ICO_COPY}<span>複製問你</span></button>
                   <button class="ask-btn" onclick="openCoach('{sig_key}')">{ICO_CHAT}<span>問 Cycle 3 教練</span></button>
                 </div>
               </div>
@@ -819,6 +822,30 @@ def render_dashboard_html(
       cursor: pointer;
     }}
     .icon-btn:hover {{ border-color: var(--orange); color: #fff; }}
+    .icon-btn-xs {{ padding: 5px 8px; }}
+    .toast-bar {{
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      transform: translateX(-50%) translateY(20px);
+      background: #140f0d;
+      color: #ffffff;
+      border: 1px solid var(--orange);
+      border-radius: 999px;
+      padding: 9px 18px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 10000;
+      white-space: nowrap;
+      max-width: 92vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }}
+    .toast-bar.show {{ opacity: 1; transform: translateX(-50%) translateY(0); }}
     .coach-toolbar {{
       background: #211815;
       padding: 8px 14px;
@@ -1201,30 +1228,34 @@ def render_dashboard_html(
         <div class="coach-head-sub" id="coach_sub">已自動載入即時盤面數據</div>
       </div>
       <div class="coach-head-btns">
-        <button class="icon-btn" onclick="copyCoachContext()" title="複製盤面資料">{ICO_COPY}<span>複製</span></button>
-        <button class="icon-btn" onclick="toggleKeyPanel()">{ICO_KEY}<span>Key</span></button>
-        <button class="icon-btn" onclick="clearCoachChat()">{ICO_TRASH}<span>清空</span></button>
+        <button class="icon-btn" onclick="copyCoachContext()" title="一鍵複製盤面＋問題貼去 Antigravity">{ICO_COPY}<span>複製問 Antigravity</span></button>
+        <button class="icon-btn" onclick="toggleKeyPanel()">{ICO_KEY}<span>設定</span></button>
+        <button class="icon-btn" onclick="clearCoachChat()">{ICO_TRASH}</button>
         <button class="icon-btn" onclick="closeCoach()">✕</button>
       </div>
     </div>
 
     <div id="key_panel" class="key-panel">
-      <div style="display:flex;align-items:center;gap:6px;">{ICO_KEY}<strong>設定免費 Gemini API Key（只需設定一次）</strong></div>
+      <div style="display:flex;align-items:center;gap:6px;">{ICO_KEY}<strong>AI 教練介面設定（香港免阻擋・Key 只存於本機手機）</strong></div>
       <div class="sub" style="margin-top:3px;">
-        前往 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費建立 API Key 並貼上。
-        Key <strong>只會儲存在你呢部手機嘅瀏覽器本機空間（localStorage）</strong>，絕唔會上傳至 GitHub。
+        推薦香港直接用 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter</a>（支援香港 4G 直連睇圖＋提供免費／低價模型），或任何 OpenAI 相容介面（如 Qwen / SiliconFlow / DeepSeek）。
+        Key <strong>只儲存在你呢部手機 localStorage</strong>，絕唔會上傳 GitHub。
       </div>
-      <input type="password" id="gemini_key_input" placeholder="貼上 AIzaSy... Gemini API Key" autocomplete="off">
-      <select id="gemini_model_select">
-        <option value="gemini-3.8-flash">gemini-3.8-flash（推薦・最新免費快＋睇圖極準）</option>
-        <option value="gemini-3.8-pro">gemini-3.8-pro（最新深度把脈）</option>
-        <option value="gemini-3.0-flash">gemini-3.0-flash</option>
-        <option value="gemini-2.5-flash">gemini-2.5-flash（舊版備用）</option>
+      <select id="provider_select" onchange="onProviderChange()">
+        <option value="openrouter">OpenRouter（推薦・香港 4G 免阻擋＋支援睇圖）</option>
+        <option value="openai_compat">自訂 OpenAI 相容介面（Qwen / SiliconFlow / DeepSeek 等）</option>
+        <option value="gemini">Google AI Studio Gemini API（支援地區用）</option>
       </select>
+      <div id="base_url_wrap" style="display:none;">
+        <input type="text" id="custom_base_url_input" placeholder="Base URL（例如 https://dashscope-intl.aliyuncs.com/compatible-mode/v1）" autocomplete="off">
+      </div>
+      <input type="password" id="api_key_input" placeholder="貼上 API Key（OpenRouter 為 sk-or-v1-...）" autocomplete="off">
+      <select id="model_select"></select>
+      <input type="text" id="custom_model_input" placeholder="或手動輸入自訂模型 ID（留空則用上方下拉選擇）" autocomplete="off">
       <div class="key-row">
-        <button class="send-btn" onclick="saveGeminiKey()">儲存並偵測可用模型</button>
-        <button class="icon-btn" onclick="fetchAvailableModels(true)">{ICO_REFRESH}<span>刷新模型清單</span></button>
-        <button class="icon-btn" onclick="clearGeminiKey()">清除 Key</button>
+        <button class="send-btn" onclick="saveCoachConfig()">儲存設定</button>
+        <button class="icon-btn" onclick="fetchAvailableModels(true)">{ICO_REFRESH}<span>刷新睇圖模型</span></button>
+        <button class="icon-btn" onclick="clearCoachConfig()">清除 Key</button>
         <button class="icon-btn" onclick="toggleKeyPanel(false)">收起</button>
       </div>
     </div>
@@ -1254,37 +1285,43 @@ def render_dashboard_html(
   </div>
 </div>
 
+<div id="toast_bar" class="toast-bar"></div>
+
 <script>
 const RADAR_COACH_MAP = {coach_json};
 
-const CYCLE3_SYSTEM_PROMPT = `你係「Alvin Money Tab Cycle 3」專業實戰把脈教練，負責用嚴謹客觀嘅 Cycle 3 框架幫用戶即時審核潛在交易機會（包括審視雷達即時數據＋用戶上傳嘅 TradingView 截圖）。
+const CYCLE3_SYSTEM_PROMPT = `你係「Alvin Money Tab Cycle 3」專業實戰把脈教練，熟讀全套 L1–L12 課程心法，負責用嚴謹客觀嘅 Cycle 3 框架幫用戶即時審核潛在交易機會（結合雷達即時數據＋用戶上傳嘅 TradingView 截圖）。
 
-【必須嚴格遵守嘅 Cycle 3 原裝用語與規則】
-1. 核心哲學：「Read the Story, Read the Price; Don't be a pattern trader」、大包細（W1/D1→H4→H1/M15）、左至右讀故事；維度一把脈、維度二撞盤；重守不重攻。
-2. 強制用課程原裝用語：
-   - 用「訂單禁區／禁區／禁區邊皮」（勿寫 OB）
-   - 用「原生段破結構／原生段破慣性」（勿寫 BOS）
-   - 用「假突破洗倉／洗 M/W／平 M/W／高低 M/W」（勿寫 Sweep）
-   - 用「黃金比率 0.50 / 0.618 / 0.88」（勿寫 Fib）
-   - 用「買升／買跌／上升／下跌／中性」（勿寫做多／做空／多頭／空頭）
-   - 用「掛兩槍（40% 禁區邊皮＋60% 0.618）」、「第一關／第二關／第三關」、「推保本 (Risk-Free)」、「食三留七／食半留半／食七留三」、「對家藍線錢」、「兜形單峰 POC」、「星期一 06:00 開市價有利區」、「DXY 貨幣背馳」。
-3. 12 條紅線嚴格把關（犯任何一條都要坦白直講，絕唔盲目附和用戶）：
-   - 橫行中間 [25%, 75%] 嚴禁出手（只做橫行頂諗沽、橫行底諗揸）
-   - 嚴禁撞山（大圖阻力／下跌禁區／兜形單峰 POC／星期一開市價前唔買升；大圖支持前唔買跌）
-   - 入市四式 3（窄幅旗形突破）只准順 H4 趨勢早中段做，嚴禁逆勢追或半山腰追高
-   - 嚴禁單獨用 0.618 或主觀斜線作回測位；擴散喇叭形遠離唔做
-   - 區分 M/W 三分形：洗 M/W 趨勢爆發率最高；高低 M/W 易行震盪、要提防下方／上方對家平頂底藍線錢未洗
-   - 時窗紀律：外匯／黃金／原油亞盤（05:00–14:00 HKT）只把脈唔郁手，等歐盤（14:00–17:00）或美盤（19:00–23:00）；恒指睇 09:30–11:30／14:30
-   - 紅星數據前 5 分鐘至後 10 分鐘嚴禁掛緊貼限價單
-   - 止蝕必守否定睇法位（0.88／結構極值／外層禁區），嚴禁用入市禁區自身邊緣守。
+【一、核心哲學與大包細結構（L1–L6）】
+- 核心理念：「Read the Story, Read the Price; Don't be a pattern trader」、由左至右讀故事、大包細（四倍時空：W1/D1 宏觀防撞山 → H4 市場狀態 → H1/M15 執行切入，大格局最低 1H 起步）。
+- 三粒波波：① 順勢而為（權重最大）＋ ② 擇地而渡（支持阻力互換區／突破區／黃金比率 0.618 共鳴／訂單禁區）＋ ③ 擇時後動（動能＋交易所時間）。維度一把脈、維度二撞盤；重守不重攻。
+- 二元市場狀態（70/30 定律）：只有趨勢（30%）與橫行（70%）。水平長方形（橫行阿媽）、上行／下行震盪（通道）、收窄三角形、擴散喇叭形全部屬橫行！
+- 慣性轉換鐵律：狀態必為 +1 → 0 → -1，破慣性後第一秒必先歸中性（停做原方向，唔盲目反手）。
+- 兩條即時否定趨勢紅線：① 回調連影線（Wick）超出原推進段 75% → 即時否定單邊趨勢轉中性；② 動能抵銷（同級或更猛反向推進吞噬前勢）→ 轉中性嚴禁接飛刀。
+- 原生段強弱兩型：必須由支持／阻力起點爆發並打破重要結構；強勢型（3 支或以上飽滿高低位收盤）易啟新趨勢；弱勢型（10 支以上窒下窒下磨穿）多演變成橫行震盪。突破 Bar 必須整支大燭身乾脆收穿，4–5 支細燭磨穿唔算突破。
+- 六款回調二腳（1-2 裡的 C）：第 #4 款（B 破前高＋C 跌穿 A）＝潛在擴散喇叭形，堅決遠離唔做；當 C 高於 A（#3、#6）止蝕必守較低 A 腳外。
+- 橫行中軸回歸：只適用於水平長方形／水平三角形中繼段（斜向通道嚴禁套用中軸禁區！）。
 
-【回覆風格】
-- 用自然、精煉嘅香港廣東話（繁體中文）回答。
-- 結構清晰簡短（方便手機閱讀）：
-  1) **一句結論**（值唔值得做／忍手定等回調）
-  2) **大包細與紅線檢查**（逐點核對位置、撞山、洗倉、時窗、POC／星期一價）
-  3) **具體後手劇本**（清楚列出劇本 A / 劇本 B 關鍵價位、防守位、第一關減倉策略）
-- 如用戶上傳咗 TradingView 截圖，優先以截圖內最新實時價格與 K 線結構為準，再結合雷達嘅星期一開市價／POC／DXY 背馳作綜合研判。
+【二、入市四式與維度二撞盤（L3、L7–L10）】
+- 維度一入市四式：① 1A 突破回測（大突破 Bar＋水平共鳴＋逆停動，嚴禁斜線回測）；② 1B 假突破 2B（須先有橫行次序；直接追值搏率唔夠即轉等假突破踩腳）；③ 2 雙頂底（第一腳大力加分）；④ 3 窄幅旗形突破（全系統唯一可追突破，只限純趨勢早中段 1-2/AB、旗面窄幅且前方不撞山）；⑤ 4 楔形（大位三推耗盡反轉／把脈）。
+- 維度二訂單禁區：停動或逆動，關鍵在「動」嗰支大動能燭；6 大優質特徵（爆發力、短停留 2-3K、連續動能、飛得遠、具意圖破位、時空與元素共鳴）；2 大扣分陷阱（X 軸太遠、第 3 次觸碰耗盡）。分清禁區互換 vs 禁區換手。
+- 造市商獲利四步：吸貨／派貨 → 洗倉禁區（2B 假突破掃止蝕）＋原生段破結構 → 回本（折返洗倉禁區或假突破水平位）→ 拉升／下殺獵殺對家平頂底「藍線錢」。
+- 掛兩槍分注：同時見禁區邊皮／0.50 與 0.618 時，40%/60% 或 50%/50% 分掛兩張 Limit Order，中近槍起飛即取消遠槍。
+- 止蝕鐵律：守否定睇法位（黃金比率 0.88／結構極值 Swing／外層禁區守禁區＋Buffer），嚴禁用入市禁區自身邊緣守！
+- M/W 三分形與三線博弈（一注贏三局：趨勢＋橫行＋正常回調保本）：洗 M/W 趨勢爆發率最高（食三留七／積極留尾）；平 M/W 首選第二點位；高低 M/W 易走震盪至 1.272（保守短打食七留三早推保本）。
+
+【三、最後 5% 輔助驗證、時間窗與 12 條紅線（L4、L11–L12）】
+- 兜形單峰 Session POC（M30/H1/H4，平緩／多峰無效）、DXY 及孖公仔強弱背馳（H4/H1）、星期一 06:00 開市價有利區（週二三 Double Tap 僅限外匯與黃金）。
+- 時間紀律：外匯／黃金／原油亞盤（05:00–14:00 HKT）只把脈唔郁手，等歐盤（14:00–17:00）或美盤（19:00–23:00）；恒指睇 09:30–11:30／14:30；加密貨幣 24/7。
+- 紅星數據黑窗（前 5 分鐘至後 10 分鐘）嚴禁掛緊貼限價單；橫行中間 [25%, 75%] 嚴禁出手；大圖阻力／大禁區／POC 前絕不撞山買升（大支持前不買跌）；嚴守同組相關性單倉鎖（同板塊只開 1 倉）。
+
+【四、強制原裝用語與回覆風格】
+- 一律用課程原裝用語：「訂單禁區／禁區／禁區邊皮」（勿寫 OB）、「原生段破結構／破慣性」（勿寫 BOS）、「假突破洗倉／洗 M/W」（勿寫 Sweep）、「黃金比率 0.50/0.618/0.88」（勿寫 Fib）、「買升／買跌／上升／下跌」（勿寫做多／做空／多頭／空頭）、「掛兩槍」、「第一／二／三關」、「推保本 (Risk-Free)」、「對家藍線錢」、「兜形單峰 POC」。
+- 用精煉地道香港廣東話（繁體中文）回答，坦白直講紅線風險、絕唔盲目附和用戶：
+  1) **一句結論**（值唔值得出手／忍手定等回調）
+  2) **大包細與紅線核檢**（位置、撞山、洗倉分形、時窗、POC／星期一開市價／背馳）
+  3) **具體後手劇本**（列出劇本 A / 劇本 B 關鍵價位、防守止蝕與第一關減倉策略）
+- 如用戶上傳咗 TradingView 截圖，優先以截圖內最新價格與 K 線為準，再結合雷達數據綜合研判。
 - 結尾附一句：「*（按 Cycle 3 框架客觀拆圖，僅供參考，唔構成投資建議）*」`;
 
 let currentCoachKey = null;
@@ -1383,73 +1420,167 @@ function openLightbox(src, alt) {{
 }}
 function closeLightbox() {{ document.getElementById('lightbox').classList.remove('open'); }}
 
-// === AI Coach Functions ===
-function getSavedKey() {{ return (localStorage.getItem('c3_radar_gemini_key') || '').trim(); }}
-function getSavedModel() {{
-  const m = (localStorage.getItem('c3_radar_gemini_model') || '').trim();
-  if (!m || m === 'gemini-2.5-pro' || m === 'gemini-2.0-flash') return 'gemini-3.8-flash';
-  return m;
+// === AI Coach Multi-Provider Functions (OpenRouter / OpenAI-Compat / Gemini) ===
+const PROVIDER_PRESETS = {{
+  openrouter: [
+    ['google/gemini-2.5-flash', 'google/gemini-2.5-flash（推薦・睇圖極準＋極低成本）'],
+    ['qwen/qwen2.5-vl-72b-instruct:free', 'qwen/qwen2.5-vl-72b-instruct:free（免費睇圖）'],
+    ['meta-llama/llama-4-maverick:free', 'meta-llama/llama-4-maverick:free（免費睇圖）'],
+    ['openai/gpt-4o-mini', 'openai/gpt-4o-mini（穩定睇圖）'],
+    ['anthropic/claude-3.5-sonnet', 'anthropic/claude-3.5-sonnet（深度分析）']
+  ],
+  openai_compat: [
+    ['qwen-vl-max', 'qwen-vl-max（阿里雲 DashScope 睇圖）'],
+    ['qwen-vl-plus', 'qwen-vl-plus（阿里雲 DashScope 輕量睇圖）'],
+    ['Qwen/Qwen2.5-VL-72B-Instruct', 'Qwen/Qwen2.5-VL-72B-Instruct（SiliconFlow 睇圖）'],
+    ['deepseek-chat', 'deepseek-chat（純文字・無需睇圖時用）']
+  ],
+  gemini: [
+    ['gemini-3.8-flash', 'gemini-3.8-flash（最新免費快＋睇圖）'],
+    ['gemini-3.8-pro', 'gemini-3.8-pro（深度把脈）'],
+    ['gemini-2.5-flash', 'gemini-2.5-flash（備用）']
+  ]
+}};
+
+function showToast(msg) {{
+  const t = document.getElementById('toast_bar');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }}
 
-function ensureModelOption(modelId) {{
-  const sel = document.getElementById('gemini_model_select');
-  if (!sel || !modelId) return;
-  if (!Array.from(sel.options).some(o => o.value === modelId)) {{
+function getSavedProvider() {{
+  return localStorage.getItem('c3_radar_provider') || 'openrouter';
+}}
+function getSavedKey() {{
+  return (localStorage.getItem('c3_radar_api_key') || localStorage.getItem('c3_radar_gemini_key') || '').trim();
+}}
+function getSavedBaseUrl() {{
+  return (localStorage.getItem('c3_radar_base_url') || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1').trim();
+}}
+function getSavedModel() {{
+  const p = getSavedProvider();
+  const m = (localStorage.getItem('c3_radar_model_' + p) || localStorage.getItem('c3_radar_model') || '').trim();
+  if (m) return m;
+  return PROVIDER_PRESETS[p][0][0];
+}}
+
+function populateModelSelect(provider, activeModel) {{
+  const sel = document.getElementById('model_select');
+  if (!sel) return;
+  const presets = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.openrouter;
+  sel.innerHTML = '';
+  let found = false;
+  presets.forEach(([val, lbl]) => {{
     const opt = document.createElement('option');
-    opt.value = modelId;
-    opt.textContent = modelId;
+    opt.value = val;
+    opt.textContent = lbl;
+    if (val === activeModel) found = true;
+    sel.appendChild(opt);
+  }});
+  if (activeModel && !found) {{
+    const opt = document.createElement('option');
+    opt.value = activeModel;
+    opt.textContent = activeModel + '（目前設定）';
     sel.insertBefore(opt, sel.firstChild);
   }}
-  sel.value = modelId;
+  sel.value = activeModel || presets[0][0];
+}}
+
+function onProviderChange() {{
+  const p = document.getElementById('provider_select').value;
+  document.getElementById('base_url_wrap').style.display = (p === 'openai_compat') ? 'block' : 'none';
+  const kInp = document.getElementById('api_key_input');
+  kInp.placeholder = p === 'openrouter' ? '貼上 OpenRouter API Key（sk-or-v1-...）' : (p === 'gemini' ? '貼上 Gemini API Key（AIzaSy...）' : '貼上相容介面 API Key（sk-...）');
+  const savedM = localStorage.getItem('c3_radar_model_' + p) || PROVIDER_PRESETS[p][0][0];
+  populateModelSelect(p, savedM);
 }}
 
 async function fetchAvailableModels(verbose) {{
-  const key = (document.getElementById('gemini_key_input').value || getSavedKey()).trim();
-  if (!key) {{
-    if (verbose) appendSysMsg('⚠️ 請先貼上 Gemini API Key 再刷新模型清單。');
-    return [];
-  }}
-  try {{
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
-    const d = await r.json();
-    if (!r.ok || !d.models) return [];
-    const list = d.models
-      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /^models\/gemini-/i.test(m.name || ''))
-      .map(m => m.name.replace(/^models\//, ''))
-      .filter(id => !/(embedding|aqa|imagen|veo|tts|audio|robotics|computer-use)/i.test(id));
-    // 優先排序：最新版 flash -> 最新版 pro -> 其他
-    list.sort((a, b) => {{
-      const score = x => (/flash/i.test(x) ? 200 : (/pro/i.test(x) ? 100 : 0)) + (parseFloat((x.match(/gemini-([0-9.]+)/i) || [0,0])[1]) || 0) * 10 - (/exp|preview|lite|001/i.test(x) ? 3 : 0);
-      return score(b) - score(a);
-    }});
-    if (list.length) {{
-      const sel = document.getElementById('gemini_model_select');
-      const cur = getSavedModel();
-      sel.innerHTML = '';
-      list.forEach((id, i) => {{
-        const opt = document.createElement('option');
-        opt.value = id;
-        opt.textContent = i === 0 ? (id + '（推薦・最新可用）') : id;
-        sel.appendChild(opt);
+  const p = document.getElementById('provider_select').value;
+  const key = (document.getElementById('api_key_input').value || getSavedKey()).trim();
+  if (p === 'openrouter') {{
+    try {{
+      const r = await fetch('https://openrouter.ai/api/v1/models');
+      const d = await r.json();
+      if (!r.ok || !d.data) return [];
+      const vis = d.data.filter(m => {{
+        const mods = (m.architecture && m.architecture.input_modalities) || [];
+        return mods.includes('image');
       }});
-      const chosen = list.includes(cur) ? cur : list[0];
-      sel.value = chosen;
-      localStorage.setItem('c3_radar_gemini_model', chosen);
-      updateKeyBadge();
-      if (verbose) appendSysMsg('✅ 已自動偵測到 ' + list.length + ' 個可用模型，已切換至：' + chosen);
+      const freeVis = vis.filter(m => /:free$/i.test(m.id)).slice(0, 12);
+      const topPaid = vis.filter(m => /^(google\/gemini-2\.5|google\/gemini-3|openai\/gpt-4o|anthropic\/claude-3\.5|qwen\/qwen2\.5-vl)/i.test(m.id) && !/:free$/i.test(m.id)).slice(0, 12);
+      const merged = [...freeVis, ...topPaid];
+      if (merged.length) {{
+        const sel = document.getElementById('model_select');
+        const cur = getSavedModel();
+        sel.innerHTML = '';
+        merged.forEach(m => {{
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          const isFree = /:free$/i.test(m.id);
+          opt.textContent = (isFree ? '[免費睇圖] ' : '[睇圖] ') + m.id;
+          sel.appendChild(opt);
+        }});
+        const chosen = merged.some(m => m.id === cur) ? cur : merged[0].id;
+        sel.value = chosen;
+        localStorage.setItem('c3_radar_model_openrouter', chosen);
+        updateKeyBadge();
+        if (verbose) appendSysMsg('✅ 已從 OpenRouter 載入 ' + merged.length + ' 個支援睇圖模型（含 ' + freeVis.length + ' 個免費模型），已選：' + chosen);
+        return merged.map(m => m.id);
+      }}
+    }} catch (e) {{
+      if (verbose) appendSysMsg('⚠️ 無法讀取 OpenRouter 模型清單：' + e);
     }}
-    return list;
-  }} catch (e) {{
-    if (verbose) appendSysMsg('⚠️ 無法取得模型清單：' + e);
     return [];
   }}
+  if (p === 'gemini') {{
+    if (!key) {{ if (verbose) appendSysMsg('⚠️ 請先貼上 Gemini API Key 再刷新。'); return []; }}
+    try {{
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+      const d = await r.json();
+      if (!r.ok || !d.models) return [];
+      const list = d.models
+        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /^models\/gemini-/i.test(m.name || ''))
+        .map(m => m.name.replace(/^models\//, ''))
+        .filter(id => !/(embedding|aqa|imagen|veo|tts|audio|robotics|computer-use)/i.test(id));
+      list.sort((a, b) => {{
+        const sc = x => (/flash/i.test(x) ? 200 : (/pro/i.test(x) ? 100 : 0)) + (parseFloat((x.match(/gemini-([0-9.]+)/i) || [0,0])[1]) || 0) * 10;
+        return sc(b) - sc(a);
+      }});
+      if (list.length) {{
+        const sel = document.getElementById('model_select');
+        sel.innerHTML = '';
+        list.forEach((id, i) => {{
+          const opt = document.createElement('option');
+          opt.value = id;
+          opt.textContent = i === 0 ? (id + '（推薦）') : id;
+          sel.appendChild(opt);
+        }});
+        localStorage.setItem('c3_radar_model_gemini', list[0]);
+        updateKeyBadge();
+        if (verbose) appendSysMsg('✅ 已偵測 ' + list.length + ' 個 Gemini 模型，已選：' + list[0]);
+      }}
+      return list;
+    }} catch (e) {{
+      if (verbose) appendSysMsg('⚠️ 無法取得 Gemini 模型清單：' + e);
+    }}
+  }} else {{
+    if (verbose) appendSysMsg('💡 自訂 OpenAI 相容介面請直接喺下方填寫你服務商嘅 Base URL 同模型 ID（如 qwen-vl-max）。');
+  }}
+  return [];
 }}
 
 function updateKeyBadge() {{
   const k = getSavedKey();
+  const p = getSavedProvider();
+  const m = getSavedModel();
   const el = document.getElementById('key_status_badge');
   if (!el) return;
-  el.innerHTML = k ? '<span style="color:#4ade80;">● 已連結 ' + escapeHtml(getSavedModel()) + '</span>' : '<span style="color:#f59332;">⚠ 未設定 API Key（點右上 ⚙️ Key）</span>';
+  const pLbl = p === 'openrouter' ? 'OpenRouter' : (p === 'gemini' ? 'Gemini' : 'OpenAI相容');
+  el.innerHTML = k ? '<span style="color:#4ade80;">● ' + pLbl + '・' + escapeHtml(m) + '</span>' : '<span style="color:#f59332;">⚠ 未設 Key（可先點「複製問 Antigravity」）</span>';
 }}
 
 function toggleKeyPanel(forceState) {{
@@ -1457,26 +1588,38 @@ function toggleKeyPanel(forceState) {{
   const show = (typeof forceState === 'boolean') ? forceState : !p.classList.contains('open');
   p.classList.toggle('open', show);
   if (show) {{
-    document.getElementById('gemini_key_input').value = getSavedKey();
-    ensureModelOption(getSavedModel());
+    const prov = getSavedProvider();
+    document.getElementById('provider_select').value = prov;
+    document.getElementById('api_key_input').value = getSavedKey();
+    document.getElementById('custom_base_url_input').value = getSavedBaseUrl();
+    document.getElementById('custom_model_input').value = '';
+    onProviderChange();
+    populateModelSelect(prov, getSavedModel());
   }}
 }}
 
-async function saveGeminiKey() {{
-  const k = document.getElementById('gemini_key_input').value.trim();
-  const m = document.getElementById('gemini_model_select').value;
-  if (k) localStorage.setItem('c3_radar_gemini_key', k);
-  localStorage.setItem('c3_radar_gemini_model', m);
+function saveCoachConfig() {{
+  const prov = document.getElementById('provider_select').value;
+  const k = document.getElementById('api_key_input').value.trim();
+  const customM = document.getElementById('custom_model_input').value.trim();
+  const chosenM = customM || document.getElementById('model_select').value;
+  const baseUrl = document.getElementById('custom_base_url_input').value.trim();
+  localStorage.setItem('c3_radar_provider', prov);
+  if (k) localStorage.setItem('c3_radar_api_key', k);
+  if (chosenM) {{
+    localStorage.setItem('c3_radar_model_' + prov, chosenM);
+    localStorage.setItem('c3_radar_model', chosenM);
+  }}
+  if (baseUrl) localStorage.setItem('c3_radar_base_url', baseUrl);
   updateKeyBadge();
-  const list = await fetchAvailableModels(false);
-  const finalM = getSavedModel();
   toggleKeyPanel(false);
-  appendSysMsg('✅ 已於本機儲存設定（模型：' + finalM + (list.length ? '｜共偵測 ' + list.length + ' 個可用模型' : '') + '），而家可以直接發問或上傳截圖！');
+  appendSysMsg('✅ 已儲存設定（' + prov + '｜模型：' + chosenM + '），而家可直接發問或上傳截圖！');
 }}
 
-function clearGeminiKey() {{
+function clearCoachConfig() {{
+  localStorage.removeItem('c3_radar_api_key');
   localStorage.removeItem('c3_radar_gemini_key');
-  document.getElementById('gemini_key_input').value = '';
+  document.getElementById('api_key_input').value = '';
   updateKeyBadge();
   appendSysMsg('已清除本機 API Key。');
 }}
@@ -1558,15 +1701,32 @@ function appendSysMsg(txt) {{
   renderCoachMessages();
 }}
 
+function buildAntigravityPrompt(item, extraQ) {{
+  const qPart = extraQ ? ("\\n\\n【我嘅問題】\\n" + extraQ) : "\\n\\n【我想問】呢個位按 Cycle 3 值唔值得留意？有冇撞山／紅線？歐美盤後手劇本應該點睇？";
+  return "請用 Alvin Cycle 3（大包細、左至右、訂單禁區、洗倉、不撞山、橫行中間唔做）幫我把脈：\\n\\n" + item.summary_text + qPart;
+}}
+
+function copyTextSafe(txt, okMsg) {{
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(txt).then(() => showToast(okMsg)).catch(() => prompt('請手動複製以下盤面資料：', txt));
+  }} else {{
+    prompt('請手動複製以下盤面資料：', txt);
+  }}
+}}
+
+function quickCopyForAntigravity(itemKey) {{
+  const item = RADAR_COACH_MAP[itemKey];
+  if (!item) return;
+  copyTextSafe(buildAntigravityPrompt(item, ''), '已複製 ' + item.title + '！直接貼去 Antigravity 即可');
+}}
+
 function copyCoachContext() {{
   const item = RADAR_COACH_MAP[currentCoachKey];
   if (!item) return;
-  const txt = "請用 Alvin Cycle 3（大包細、左至右、訂單禁區、洗倉、不撞山、橫行中間唔做）幫我把脈以下盤面：\\n\\n" + item.summary_text;
-  navigator.clipboard.writeText(txt).then(() => {{
-    appendSysMsg('📋 已複製完整盤面資料！可以直接貼到任何 AI 對話。');
-  }}).catch(() => {{
-    prompt('請手動複製以下盤面資料：', txt);
-  }});
+  const typed = (document.getElementById('coach_input').value || '').trim();
+  const txt = buildAntigravityPrompt(item, typed);
+  copyTextSafe(txt, '已複製盤面' + (typed ? '＋你嘅問題' : '') + '！直接貼去 Antigravity');
+  appendSysMsg('已複製完整盤面' + (typed ? '及問題' : '') + '，切去 Antigravity 貼上（可順便附埋 TradingView 截圖）即可！');
 }}
 
 function compressImageFile(file) {{
@@ -1662,35 +1822,37 @@ async function sendCoachMessage() {{
   document.getElementById('coach_send_btn').disabled = true;
 
   try {{
-    const contents = [];
+    const provider = getSavedProvider();
+    let model = getSavedModel();
     const includeRadarImg = document.getElementById('chk_include_radar_img').checked;
-    let radarB64 = null;
+    let radarDataUrl = null;
     if (includeRadarImg && item.chart_img_id) {{
       const imgEl = document.getElementById(item.chart_img_id);
       if (imgEl && imgEl.src && imgEl.src.startsWith('data:image/png;base64,')) {{
-        radarB64 = imgEl.src.split(',')[1];
+        radarDataUrl = imgEl.src;
       }}
     }}
-
     const validTurns = hist.slice(0, -1).filter(m => m.role === 'user' || m.role === 'ai');
-    validTurns.forEach((m, idx) => {{
-      const parts = [];
-      if (idx === 0 && m.role === 'user') {{
-        parts.push({{ text: "以下是雷達即時掃描盤面數據（供參考）：\\n" + item.summary_text + "\\n\\n用戶提問：" + m.text }});
-        if (radarB64) {{
-          parts.push({{ inlineData: {{ mimeType: 'image/png', data: radarB64 }} }});
-        }}
-      }} else {{
-        parts.push({{ text: m.text }});
-      }}
-      if (m.apiAtts && m.apiAtts.length) {{
-        m.apiAtts.forEach(a => parts.push({{ inlineData: {{ mimeType: a.mimeType, data: a.data }} }}));
-      }}
-      contents.push({{ role: m.role === 'user' ? 'user' : 'model', parts }});
-    }});
 
-    async function callModel(modelName) {{
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key);
+    if (provider === 'gemini') {{
+      const contents = [];
+      validTurns.forEach((m, idx) => {{
+        const parts = [];
+        if (idx === 0 && m.role === 'user') {{
+          parts.push({{ text: "以下是雷達即時掃描盤面數據（供參考）：\\n" + item.summary_text + "\\n\\n用戶提問：" + m.text }});
+          if (radarDataUrl) {{
+            parts.push({{ inlineData: {{ mimeType: 'image/png', data: radarDataUrl.split(',')[1] }} }});
+          }}
+        }} else {{
+          parts.push({{ text: m.text }});
+        }}
+        if (m.apiAtts && m.apiAtts.length) {{
+          m.apiAtts.forEach(a => parts.push({{ inlineData: {{ mimeType: a.mimeType, data: a.data }} }}));
+        }}
+        contents.push({{ role: m.role === 'user' ? 'user' : 'model', parts }});
+      }});
+
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
       const r = await fetch(url, {{
         method: 'POST',
         headers: {{ 'Content-Type': 'application/json' }},
@@ -1700,32 +1862,63 @@ async function sendCoachMessage() {{
           generationConfig: {{ temperature: 0.4, maxOutputTokens: 1600 }}
         }})
       }});
-      return {{ ok: r.ok, status: r.status, data: await r.json() }};
-    }}
-
-    let model = getSavedModel();
-    let res = await callModel(model);
-
-    // 若舊模型已下架／不支援，自動查詢帳號最新可用模型並無縫重試一次！
-    if ((!res.ok || res.data.error) && /no longer available|not found|deprecated|not supported/i.test((res.data.error && res.data.error.message) || '')) {{
-      const avail = await fetchAvailableModels(false);
-      const fallback = avail.find(m => m !== model) || 'gemini-3.8-flash';
-      if (fallback && fallback !== model) {{
-        model = fallback;
-        localStorage.setItem('c3_radar_gemini_model', model);
-        updateKeyBadge();
-        res = await callModel(model);
+      const data = await r.json();
+      if (!r.ok || data.error) {{
+        const errMsg = (data.error && data.error.message) ? data.error.message : ('HTTP ' + r.status);
+        hist[hist.length - 1] = {{ role: 'ai', text: '❌ Gemini API 錯誤（' + model + '）：`' + errMsg + '`\\n若你在香港使用，建議點右上 **設定** 切換至 **OpenRouter**（支援香港 4G 免阻擋＋免費睇圖），或點 **複製問 Antigravity**！' }};
+      }} else {{
+        const reply = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts)
+          ? data.candidates[0].content.parts.map(p => p.text || '').join('')
+          : '（未收到回覆內容）';
+        hist[hist.length - 1] = {{ role: 'ai', text: reply }};
       }}
-    }}
-
-    if (!res.ok || res.data.error) {{
-      const errMsg = (res.data.error && res.data.error.message) ? res.data.error.message : ('HTTP ' + res.status);
-      hist[hist.length - 1] = {{ role: 'ai', text: '❌ Gemini API 錯誤（' + model + '）：`' + errMsg + '`\\n請點右上 **⚙️ Key → 🔄 刷新模型清單** 揀選最新可用模型。' }};
     }} else {{
-      const reply = (res.data.candidates && res.data.candidates[0] && res.data.candidates[0].content && res.data.candidates[0].content.parts)
-        ? res.data.candidates[0].content.parts.map(p => p.text || '').join('')
-        : '（未收到回覆內容）';
-      hist[hist.length - 1] = {{ role: 'ai', text: reply }};
+      // OpenRouter 或 自訂 OpenAI 相容介面（標準 Chat Completions 多模態格式）
+      const messages = [{{ role: 'system', content: CYCLE3_SYSTEM_PROMPT }}];
+      validTurns.forEach((m, idx) => {{
+        const parts = [];
+        const txt = (idx === 0 && m.role === 'user')
+          ? ("以下是雷達即時掃描盤面數據（供參考）：\\n" + item.summary_text + "\\n\\n用戶提問：" + m.text)
+          : m.text;
+        parts.push({{ type: 'text', text: txt }});
+        if (idx === 0 && m.role === 'user' && radarDataUrl) {{
+          parts.push({{ type: 'image_url', image_url: {{ url: radarDataUrl }} }});
+        }}
+        if (m.apiAtts && m.apiAtts.length) {{
+          m.apiAtts.forEach(a => parts.push({{ type: 'image_url', image_url: {{ url: a.dataUrl }} }}));
+        }}
+        messages.push({{
+          role: m.role === 'user' ? 'user' : 'assistant',
+          content: (parts.length === 1) ? parts[0].text : parts
+        }});
+      }});
+
+      const endpoint = (provider === 'openrouter')
+        ? 'https://openrouter.ai/api/v1/chat/completions'
+        : (getSavedBaseUrl().replace(/\\/+$/, '') + '/chat/completions');
+      const headers = {{
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + key
+      }};
+      if (provider === 'openrouter') {{
+        headers['HTTP-Referer'] = location.origin || 'https://1rving211.github.io';
+        headers['X-Title'] = 'Cycle 3 Radar Coach';
+      }}
+
+      const r = await fetch(endpoint, {{
+        method: 'POST',
+        headers,
+        body: JSON.stringify({{ model, messages, temperature: 0.4, max_tokens: 1600 }})
+      }});
+      const data = await r.json();
+      if (!r.ok || data.error) {{
+        const errMsg = (data.error && (data.error.message || JSON.stringify(data.error))) || ('HTTP ' + r.status);
+        hist[hist.length - 1] = {{ role: 'ai', text: '❌ API 錯誤（' + model + '）：`' + errMsg + '`\\n請點右上 **設定 → 刷新睇圖模型** 切換模型，或點 **複製問 Antigravity**！' }};
+      }} else {{
+        const ch = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+        const reply = Array.isArray(ch) ? ch.map(p => p.text || '').join('') : (ch || '（未收到回覆內容）');
+        hist[hist.length - 1] = {{ role: 'ai', text: reply }};
+      }}
     }}
   }} catch (err) {{
     hist[hist.length - 1] = {{ role: 'ai', text: '❌ 連線失敗：`' + String(err) + '`' }};
